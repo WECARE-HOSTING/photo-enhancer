@@ -115,9 +115,9 @@ def fold_name(name: str) -> str:
     A different job from `fold` above and deliberately weaker: it keeps `Suíte`
     distinct from `Suite`, because those could be two real files, and only fixes
     the one difference that is never meaningful — macOS stores `í` decomposed while
-    a browser, a clipboard or a person types it composed. `_dependencies.md` records
-    three separate bugs from getting this wrong, so the project has one answer to it
-    and this is it: `vision.py` and `develop.py` fold filenames the same way.
+    a browser, a clipboard or a person types it composed. Getting this wrong broke
+    three separate comparisons, so the project has one answer to it and this is
+    it: `vision.py` and `develop.py` fold filenames the same way.
     """
     return unicodedata.normalize("NFC", name).casefold().strip()
 

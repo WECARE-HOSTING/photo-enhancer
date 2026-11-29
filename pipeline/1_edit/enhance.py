@@ -72,7 +72,7 @@ fail = fal.fail
 # The line every log carries, and the one thing another script parses out of a
 # log: `pipeline/1_edit/retouch.py` reads it to reuse the original's CDN URL instead
 # of uploading the photo a second time. Change this wording and the retouch
-# silently starts re-uploading — see `_dependencies.md`.
+# silently starts re-uploading — see `pipeline/DEPENDENCIES.md`.
 SOURCE_URL_LABEL = "Uploaded source"
 
 

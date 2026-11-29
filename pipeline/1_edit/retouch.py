@@ -76,7 +76,7 @@ fail = fal.fail
 # The one line this script parses out of another script's output. Phase 1 writes
 # it (`pipeline/1_edit/enhance.py`, SOURCE_URL_LABEL); change the wording there and the
 # original silently starts being uploaded a second time on every retouch — which
-# still works, just slower. See `_dependencies.md`.
+# still works, just slower. See `pipeline/DEPENDENCIES.md`.
 SOURCE_URL_RE = re.compile(r"^\|\s*Uploaded source\s*\|\s*(\S+)\s*\|", re.M)
 
 # The heading of one retouch block, `## Retouch N — <stamp>`, and the labels of
@@ -127,7 +127,7 @@ def history(log: "Path") -> "list[Round]":
     here raises.
 
     The second reader of `<stem>_log.md`, after `recorded_source_url()`. See
-    `_dependencies.md`.
+    `pipeline/DEPENDENCIES.md`.
     """
     try:
         if not log.exists():

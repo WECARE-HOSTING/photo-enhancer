@@ -40,8 +40,8 @@ that can disagree with the disk.
 `_edit.jpg`* — the result is the input, so deleting it would destroy what the run
 needs. So `pipeline/1_edit/batch.py --rework` passes an explicit list of stems
 instead of leaning on the skip rule, and `shelve_result()` renames the old result
-aside rather than dropping it. Read `pipeline/1_edit/RETOUCH_NOTES.md` before
-assuming the delete rule is universal.
+aside rather than dropping it. Read `pipeline/1_edit/CONTEXT.md` → "The retouch"
+before assuming the delete rule is universal.
 """
 
 from __future__ import annotations
