@@ -68,6 +68,19 @@ NAME_RE = re.compile(r"^(?P<ambiente>[A-Z][A-Z_]*)_(?P<sala>\d{2})_(?P<n>\d{4})$
 UNKNOWN = "NAO_IDENTIFICADO"
 CATALOG_NAME = "rooms.md"
 
+# The catalogue's seven columns, in order. Read back **by position**, never by
+# the header's words, so these names are for the person reading the file. The
+# contact sheet rewrites three of the cells in place — room, index, source — and
+# is handed their positions, the column count, `MANUAL` and `ROOM_RE` in its
+# payload rather than typing a copy of any of them.
+COLUMNS = ("Room", "Seen", "Index", "Photographer label", "File", "Source", "Note")
+COL_ROOM, COL_SEEN, COL_INDEX, COL_LABEL, COL_FILE, COL_SOURCE, COL_NOTE = range(7)
+MANUAL = "manual"           # the source of a row a person wrote
+
+# A room as the sheet names it: the slug and its two-digit index, `SALA_01`.
+# Spelled so the same pattern runs in Python and in the page's JavaScript.
+ROOM_RE = re.compile(r"^([A-Z][A-Z_]*)_(\d{2})$")
+
 # Suffixes a result carries, longest first so `_edit_1` is tried before `_edit`.
 # Kept in step with `pipeline/shared/jobs.py`'s RESULT_MARKERS: a stem this fails to
 # strip returns None from parse_name, and every such photo collapses into one
@@ -387,10 +400,10 @@ class Row:
 
     @property
     def edited(self) -> bool:
-        """True when a person changed `Ambiente` away from what the check saw.
+        """True when a person changed `Room` away from what the check saw.
 
         The two columns exist for exactly this question, and one column cannot
-        answer it. A run always writes `Visto` to whatever it just computed, so the
+        answer it. A run always writes `Seen` to whatever it just computed, so the
         two agree unless a human pulled them apart — which means a difference is
         proof of an edit, and not, as a single column would suggest, merely proof
         that this run disagreed with the last one. Per-photo classification of an
@@ -400,45 +413,45 @@ class Row:
         return bool(self.visto) and self.ambiente != self.visto
 
 
-HEADER = """# {delivery} — Ambientes
+HEADER = """# {delivery} — Rooms
 
 _Written by `pipeline/0_selection/cull.py` on {stamp}. Vocabulary `ROOMS.md` \
 `#{fingerprint}`._
 
 Which room every photograph in this shoot is of, and where that answer came from.
-The name each picked photo is delivered under is built from this: `SALA` + room
+The name each picked photo is delivered under is built from this: `SALA` + index
 `01` becomes `SALA_01_0001.jpg`.
 
-**`Ambiente` and `Sala` are yours to correct.** Edit either, re-run `cull.py`, and
+**`Room` and `Index` are yours to correct.** Edit either, re-run `cull.py`, and
 your value wins. Easier than editing this file by hand: change the room under a
 photograph in `review.html` and press **Copy rooms.md**, which hands you this
 whole file with the changed cells already rewritten — paste it back over this one.
 
-- `Ambiente` is *what kind of room* it is. Correcting it turns `Origem` to
+- `Room` is *what kind of room* it is. Correcting it turns `Source` to
   `manual`, and that room is then never sent to the model again.
-- `Sala` is *which room of that kind* — the `02` in `QUARTO_02_0001.jpg`. Change
+- `Index` is *which room of that kind* — the `02` in `QUARTO_02_0001.jpg`. Change
   it to split one room into two, which is the only way to say that two bedrooms
   photographing alike are different bedrooms. Each half then gets its own quota.
   A number you do not touch is recomputed from the grouping, and numbering stays
   dense: write `05` into a shoot with two bedrooms and you get `QUARTO_02`.
 
-  Changing `Ambiente` discards that row's `Sala`, because a room number only means
-  something inside the ambiente it was handed out in — a photograph moved from
+  Changing `Room` discards that row's `Index`, because an index only means
+  something inside the kind of room it was handed out in — a photograph moved from
   `QUARTO_02` to `SALA` joins `SALA_01`, rather than inventing a `SALA_02`.
 
-`Visto` is output, not input, and editing it does nothing useful. It is what the
-last run's check actually saw, and it is how your `Ambiente` edit is recognised: a
-run always writes `Visto` to whatever it just computed, so the two columns agree
+`Seen` is output, not input, and editing it does nothing useful. It is what the
+last run's check actually saw, and it is how your `Room` edit is recognised: a
+run always writes `Seen` to whatever it just computed, so the two columns agree
 unless *you* pulled them apart. Leave it alone and the difference keeps your
-correction alive; overwrite it to match `Ambiente` and the next run will treat the
+correction alive; overwrite it to match `Room` and the next run will treat the
 room as unsettled again, which is how you undo a correction.
 
-The photo number is deliberately not here. The ambiente and the room are facts
+The photo number is deliberately not here. The room and its index are facts
 about the photograph and are settled now; the number can only be handed out once
 the picks are known, or it would arrive full of gaps where the unpicked photos
 were. `develop.py` assigns it.
 
-| Origem | Meaning |
+| Source | Meaning |
 |---|---|
 | `filename` | The photographer's own label, mapped to the vocabulary and confirmed |
 | `vision` | The model disagreed with the label, or there was no label to read |
@@ -460,12 +473,11 @@ def write_catalog(shoot: Path, rows: "list[Row]", fingerprint: str,
     summary = f"{len(rows)} photo(s) — " + " · ".join(parts)
     if not verified:
         summary += ("\n\n> **Not verified.** The vision pass did not run, so every "
-                    "ambiente below is a keyword guess from the filename. Re-run "
+                    "room below is a keyword guess from the filename. Re-run "
                     "`cull.py` with a `FAL_KEY` in `_config/.env` to have them "
                     "checked against the pictures.")
 
-    head = ["Ambiente", "Visto", "Sala", "Rótulo do fotógrafo", "Arquivo",
-            "Origem", "Nota"]
+    head = list(COLUMNS)
     body = [[r.ambiente, r.visto or "—", f"{r.sala:02d}", r.label or "—",
              f"`{r.filename}`", r.source, r.note or "—"] for r in rows]
     width = [max(len(c) for c in (h, *(b[i] for b in body)))
@@ -490,7 +502,7 @@ def read_catalog(shoot: Path) -> "dict[str, Row]":
     filename.
 
     Returns `{}` when there is no catalogue yet — the first run has nothing to
-    honour. Rows whose `Ambiente` cannot be a slug are dropped with the rest of
+    honour. Rows whose `Room` cannot be a slug are dropped with the rest of
     the file's prose rather than failing the run: this file is edited by hand, and
     a typo in it should cost one photo's override, not the whole shoot.
     """
@@ -499,7 +511,7 @@ def read_catalog(shoot: Path) -> "dict[str, Row]":
         return {}
     out: "dict[str, Row]" = {}
     for cells in _table_rows(path.read_text(encoding="utf-8")):
-        if len(cells) != 7:
+        if len(cells) != len(COLUMNS):
             continue
         ambiente, visto, sala, label, filename, source, note = cells
         if not SLUG_RE.match(ambiente):

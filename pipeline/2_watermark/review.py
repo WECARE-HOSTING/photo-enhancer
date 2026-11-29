@@ -22,9 +22,9 @@ an override is an informed decision rather than a guess. Those numbers are
 measured fresh, not read out of `watermark.md`: no script in this project reads a log
 to decide anything.
 
-    marque uma foto          ->  ela é remarcada (grátis, sem API)
-    auto / escuro / claro    ->  força a tinta naquela foto
-    Copiar marcações         ->  cole em gate.txt, depois ./pe mark <job> --rework
+    tick a photo             ->  it is marked again (free, no API)
+    auto / dark / light      ->  forces the ink on that photo
+    Copiar marcações         ->  paste into gate.txt, then ./pe mark <job> --rework
 """
 
 from __future__ import annotations
@@ -43,6 +43,9 @@ import paths  # noqa: E402
 # hardcoded stage path, in the file least likely to be grepped.
 sys.path.insert(0, str(paths.SELECTION_CODE_DIR))
 import rooms  # noqa: E402  — the single owner of NAME_RE
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import mark  # noqa: E402  — the owner of the ink names the radios write
 
 NAME = gate.PAGE
 
@@ -99,8 +102,8 @@ def write(job: Path, folder: Path, trios: "list[tuple[Path, Path, dict]]",
             f'<label class="opt"><input type="radio" data-opt data-key="{k}" '
             f'name="v_{k}" value="{v}"{" checked" if v == "" else ""}>'
             f'<span>{lbl}</span></label>'
-            for v, lbl in (("", "auto"), ("variant=escuro", "preta"),
-                           ("variant=claro", "branca"), ("glow=on", "+glow")))
+            for v, lbl in (("", "auto"), (f"ink={mark.DARK}", "preta"),
+                           (f"ink={mark.LIGHT}", "branca"), ("glow=on", "+glow")))
 
         rows.append(
             f'<div class="pair" data-item id="{k}">'
@@ -137,7 +140,7 @@ def write(job: Path, folder: Path, trios: "list[tuple[Path, Path, dict]]",
                   "de novo — é grátis.</p>")
 
     glows = sum(1 for _, _, f in trios if f["glow"])
-    brancas = sum(1 for _, _, f in trios if f["variant"] == "claro")
+    brancas = sum(1 for _, _, f in trios if f["variant"] == mark.LIGHT)
     approve = paths.cmd("approve", jobs.number(job))
     # One string, two users: the band this page shows under `file://`, and
     # `Open.command` beside it, which is that band's one-click version. See

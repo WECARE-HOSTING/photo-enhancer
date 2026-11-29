@@ -38,11 +38,13 @@ now **says so** — a band at the top naming `Open.command`, the double-clickabl
 launcher this module writes beside every page, which reopens it served. The band
 and the launcher are one pair on purpose: see `serve_note()`.
 
-    SALA_01_0002        # sofá saiu com textura plástica, refazer
-    +COZINHA_01_0001    # bancada clareou mais do que eu queria, mas passa
+    redo SALA_01_0002       # the sofa came out with a plastic texture
+    note COZINHA_01_0001    # the counter got brighter than I wanted, but it passes
 
-A bare name means *send it back*; `+` means *keep it, but record this*. That is
-today's `rework.txt` grammar plus two characters, so muscle memory survives.
+`redo` sends a photo back; `note` keeps it and records the sentence. Each line
+says which one in a word. The grammar before it read a bare name as *send it
+back* and `+NAME` as *keep it*, so a request typed with the wrong one was quietly
+read as the other — now any other line is an error that names itself.
 
 Four things make it survive contact with a real Mac:
 
@@ -84,11 +86,19 @@ LAUNCHER = "Open.command"
 # `develop.py` telling you where `picks.txt` comes from, for one.
 PAGE = "review.html"
 
-# Options a comment may carry, e.g. `# variant=claro`. Stripped out of the text
-# the human sees again, and handed to the stage as instructions for the re-run.
+# The two words a `gate.txt` line starts with: `redo NAME # sentence` sends the
+# photo back, `note NAME # sentence` keeps it and records the sentence. Spelled
+# here and nowhere else — the pages are handed them in `GRAMMAR_JS`, so what a
+# page writes and what `parse()` reads cannot drift apart.
+REDO, NOTE = "redo", "note"
+
+# Options a comment may carry, e.g. `# ink=light`. Stripped out of the text the
+# human sees again, and handed to the stage as instructions for the re-run.
 # They apply to that run only — the resulting file on disk IS the persistence,
-# so nothing has to read a log back to honour them.
-OPT_RE = re.compile(r"\b(variant|glow)=([A-Za-z_-]+)", re.I)
+# so nothing has to read a log back to honour them. The values each one takes
+# belong to the stage that honours it (`ink`: the watermark's inks).
+OPTIONS = ("ink", "glow")
+OPT_RE = re.compile(r"\b(" + "|".join(OPTIONS) + r")=([A-Za-z_-]+)", re.I)
 
 
 @dataclass
@@ -101,50 +111,71 @@ class Mark:
 
 # --------------------------------------------------------------- reading back
 
-def parse(path: Path) -> "tuple[list[Mark], list[str]]":
-    """Read a pasted `gate.txt` into (marks, lines that named nothing usable).
+def parse(path: Path) -> "list[Mark]":
+    """Read a pasted `gate.txt` into its marks, one per photograph it names.
 
-    Forgiving about what gets pasted — a bare stem, a whole filename, a
-    `_edit.jpg`, or a path are all the same photo, and rejecting one on a
-    formality helps nobody. The caller resolves keys against real files and is
-    the one that decides an unknown line is an error.
+    Every line that is not blank and not a `#` comment is `redo NAME # sentence`
+    or `note NAME # sentence`, the sentence optional. Forgiving about everything
+    else that gets pasted — any run of spaces or tabs, the word in capitals, a
+    bare stem, a whole filename, a `_edit.jpg` or a path are all the same photo,
+    and rejecting one on a formality helps nobody. The caller resolves keys
+    against real files and decides what one that names nothing means.
+
+    **Any other line is an error**, raised with its line number and both forms.
+    The grammar this replaced read a bare name as "send it back" and `+NAME` as
+    "keep it", and a request written with the wrong one went through as the other
+    without a word.
     """
     if not path.exists():
-        return [], []
+        return []
     raw = path.read_text(encoding="utf-8", errors="replace")
 
     # The TextEdit trap. Say what happened, not "the file is missing".
     if raw.lstrip().startswith("{\\rtf"):
         raise ValueError(
             f"{path.name} was saved as Rich Text, not plain text.\n"
-            "       In TextEdit: Formatar -> Converter para texto simples "
+            "       In TextEdit: Format -> Make Plain Text "
             "(⇧⌘T), save again,\n       and re-run. The file must be plain "
             "text or none of it can be read.")
 
-    marks, unknown = [], []
-    for line in raw.splitlines():
+    marks: "list[Mark]" = []
+    bad: "list[tuple[int, str]]" = []
+    for n, line in enumerate(raw.splitlines(), 1):
         line = line.strip()
         if not line or line.startswith("#"):
             continue
-        body, _, note = line.partition("#")     # the live bug this fixes: without
-        body, note = body.strip(), note.strip() # this, Path(...).stem kept the whole
-        if not body:                            # line and the photo was silently
-            unknown.append(line)                # never reworked
+        # The comment comes off first — the live bug this fixes: without it,
+        # Path(...).stem kept the whole line and the photo was silently never
+        # reworked.
+        body, _, note = line.partition("#")
+        note = note.strip()
+        words = body.split(None, 1)
+        verb = words[0].lower() if words else ""
+        key = words[1].strip() if len(words) > 1 else ""
+        if verb not in (REDO, NOTE) or not key:
+            bad.append((n, line))
             continue
-        back = not body.startswith("+")
-        key = body.lstrip("+").strip()
 
         opts = {m.group(1).lower(): m.group(2).lower() for m in OPT_RE.finditer(note)}
         if opts:
             # Cutting the token out of the middle of a sentence leaves the
-            # punctuation from both sides of it touching: "sumiu, variant=claro.
-            # refazer" became "sumiu, . refazer". Collapse the pair to the first
+            # punctuation from both sides of it touching: "gone, ink=light.
+            # redo it" became "gone, . redo it". Collapse the pair to the first
             # mark, squeeze the whitespace, then tidy the ends.
             note = OPT_RE.sub("", note)
             note = re.sub(r"([,;.·])(?:\s*[,;.·])+", r"\1", note)
             note = re.sub(r"\s{2,}", " ", note).strip(" ·,;.")
-        marks.append(Mark(key=key, back=back, comment=note, opts=opts))
-    return marks, unknown
+        marks.append(Mark(key=key, back=verb == REDO, comment=note, opts=opts))
+
+    if bad:
+        shown = "".join(f"\n         line {n}: {text}" for n, text in bad[:6])
+        more = f"\n         … and {len(bad) - 6} more" if len(bad) > 6 else ""
+        raise ValueError(
+            f"{path.name} has {len(bad)} line(s) that are neither form:{shown}{more}\n"
+            "       Every line names one photo, one of two ways:\n"
+            f"         {REDO} NAME   # what to change — the photo goes back\n"
+            f"         {NOTE} NAME   # a remark — the photo stays as it is")
+    return marks
 
 
 def picks(shoot: Path) -> "tuple[list[list[str]], dict[str, str]]":
@@ -183,14 +214,14 @@ def stub(page: str, job: str) -> str:
     """The empty `gate.txt` a run leaves ready to be pasted over."""
     return f"""# {NAME} — {job}
 #
-# Cole aqui o que a página {page} copiou (⌘A ⌘V ⌘S — substitua tudo).
-# Uma linha por foto sobre a qual você tem algo a dizer:
+# Paste here what the page {page} copied (⌘A ⌘V ⌘S — replace everything).
+# One line per photo you have something to say about:
 #
-#    NOME            # por que está voltando
-#    +NOME           # fica, mas anote isto
+#    {REDO} NAME       # why it is going back
+#    {NOTE} NAME       # it stays, but record this
 #
-# Linhas em branco e linhas começando com # são ignoradas. O script dobra este
-# arquivo em {RECORD} e o apaga — o registro fica lá, não aqui.
+# Blank lines and lines starting with # are ignored. The script folds this
+# file into {RECORD} and deletes it — the record lives there, not here.
 """
 
 
@@ -209,6 +240,12 @@ def ensure_stub(job_dir: Path, page: str, job: str) -> Path:
 # launcher live in the stage folder they belong to. So every function below takes
 # the job root, and the label is one of `paths.STAGES` — never a folder name,
 # which is a thing that moves.
+#
+# Two words in it are read back: a round's heading, `## edit · round 2 · <stamp>`,
+# and a row's decision — `redo` for a photo that went back, `ok` for one kept.
+ROUND = "round"
+KEPT = "ok"
+
 
 def cell(text: str) -> str:
     """Make free text safe for a markdown table cell.
@@ -236,31 +273,30 @@ def fold(job_dir: Path, stage: str, round_n: int, marks: "list[Mark]",
     path = Path(job_dir) / RECORD
     if not path.exists():
         path.write_text(
-            f"# {Path(job_dir).name} — registro dos portões\n\n"
-            "_Cada decisão humana por que este trabalho passou, da mais antiga "
-            "para a mais nova.\nEscrito pelo script do estágio quando ele dobra "
-            f"o `{NAME}`. O pipeline lê este arquivo de\nvolta para contar as "
-            "rodadas e mostrar na página o que já foi pedido de cada\nfoto. "
-            "Edite à vontade — é um registro, não uma trava._\n",
+            f"# {Path(job_dir).name} — gate record\n\n"
+            "_Every human decision this job has been through, oldest "
+            "first.\nWritten by the stage's script when it folds "
+            f"`{NAME}`. The pipeline reads this file\nback to count the "
+            "rounds and to show on the page what has already been asked of each\n"
+            "photo. Edit it freely — it is a record, not a lock._\n",
             encoding="utf-8")
 
     stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
     back = [m for m in marks if m.back]
     who = f"{by} · " if by else ""
-    out = [f"\n## {stage} · rodada {round_n} · {stamp}", "",
-           f"{who}{len(back)} de volta · {approved} "
-           f"aprovada{'' if approved == 1 else 's'}"]
+    out = [f"\n## {stage} · {ROUND} {round_n} · {stamp}", "",
+           f"{who}{len(back)} sent back · {approved} approved"]
 
     if marks:
-        out += ["", "| Foto | Decisão | Comentário |", "|---|---|---|"]
+        out += ["", "| Photo | Decision | Comment |", "|---|---|---|"]
         for m in marks:
             note = cell(m.comment) or "—"
             if m.opts:
                 note += " · " + " ".join(f"`{k}={v}`" for k, v in m.opts.items())
             out.append(f"| `{cell(m.key)}` | "
-                       f"{'volta' if m.back else 'ok'} | {note} |")
+                       f"{REDO if m.back else KEPT} | {note} |")
     else:
-        out.append("\n_Aprovado sem comentários._")
+        out.append("\n_Approved without comments._")
 
     with path.open("a", encoding="utf-8") as fh:
         fh.write("\n".join(out) + "\n")
@@ -276,8 +312,8 @@ class Pass:
     rows: "dict[str, tuple[bool, str]]"       # key -> (back, comment)
 
 
-ROUND_HEAD_RE = re.compile(r"^## (.+?) · rodada (\d+) · (\S+)\s*$", re.M)
-DECISION_RE = re.compile(r"^\| `([^`]+)` \| (volta|ok) \| (.*?) \|\s*$", re.M)
+ROUND_HEAD_RE = re.compile(rf"^## (.+?) · {ROUND} (\d+) · (\S+)\s*$", re.M)
+DECISION_RE = re.compile(rf"^\| `([^`]+)` \| ({REDO}|{KEPT}) \| (.*?) \|\s*$", re.M)
 
 
 def passes(job_dir: Path, stage: str = "") -> "list[Pass]":
@@ -289,7 +325,7 @@ def passes(job_dir: Path, stage: str = "") -> "list[Pass]":
     exactly what the page has to be able to say.
 
     Forgiving by design — `fold()` writes this file telling you to edit it freely
-    ("é um registro, não uma trava"), so a hand-edited round costs its own rows
+    ("it is a record, not a lock"), so a hand-edited round costs its own rows
     and nothing else. Never raises.
     """
     path = Path(job_dir) / RECORD
@@ -309,7 +345,7 @@ def passes(job_dir: Path, stage: str = "") -> "list[Pass]":
         rows = {}
         for row in DECISION_RE.finditer(raw[head.start():end]):
             note = row.group(3).strip()
-            rows.setdefault(row.group(1), (row.group(2) == "volta",
+            rows.setdefault(row.group(1), (row.group(2) == REDO,
                                            "" if note == "—" else note))
         out.append(Pass(stage=head.group(1).strip(), round_n=int(head.group(2)),
                         when=head.group(3), rows=rows))
@@ -322,7 +358,7 @@ def rounds_so_far(job_dir: Path, stage: str) -> int:
     path = Path(job_dir) / RECORD
     if not path.exists():
         return 0
-    return path.read_text(encoding="utf-8").count(f"\n## {stage} · rodada ")
+    return path.read_text(encoding="utf-8").count(f"\n## {stage} · {ROUND} ")
 
 
 def repeats(job_dir: Path, stage: str, marks: "list[Mark]") -> "list[str]":
@@ -338,7 +374,7 @@ def repeats(job_dir: Path, stage: str, marks: "list[Mark]") -> "list[str]":
         return []
     seen = path.read_text(encoding="utf-8")
     return [m.key for m in marks
-            if m.back and f"| `{m.key}` | volta |" in seen]
+            if m.back and f"| `{m.key}` | {REDO} |" in seen]
 
 
 # ------------------------------------------------------------------- page bits
@@ -406,9 +442,14 @@ button:disabled { opacity:.4; cursor:not-allowed }
 #hint { color:var(--dim); margin-left:auto; font-size:12px; text-align:right }
 """
 
+# The grammar's words, handed to the page rather than typed into it: `markLines()`
+# writes them, `parse()` reads them, and both get them from the constants above.
+GRAMMAR_JS = (f"const GATE_REDO = {js(REDO)}, GATE_NOTE = {js(NOTE)};\n"
+              f"const GATE_OPTS = {js(list(OPTIONS))};\n")
+
 # Shared behaviour. A page supplies GATE_HEADER, GATE_FILE and PREFILL, and may
 # define paintExtra() to update its own counters.
-BASE_JS = """
+BASE_JS = GRAMMAR_JS + """
 // Checkboxes ONLY. The stage-2 page also gives its override radios a data-key,
 // and a bare input[data-key] picked those up too: the "auto" radio ships
 // checked, so paint() counted every photo as marked, the counter read N with
@@ -429,8 +470,8 @@ function markLines() {
     let note = (t ? t.value : '').replace(/\\s+/g, ' ').trim();
     if (o) note = (note ? note + ' ' : '') + o;
     if (!b.checked && !note) return;
-    const name = (b.checked ? '' : '+') + k;
-    out.push(note ? name.padEnd(28) + '# ' + note : name);
+    const name = (b.checked ? GATE_REDO : GATE_NOTE) + ' ' + k;
+    out.push(note ? name.padEnd(33) + '# ' + note : name);
   });
   return out;
 }
@@ -525,12 +566,12 @@ PREFILL.forEach(m => {
   if (b) b.checked = m.back;
   const t = noteOf(m.key);
   if (t && m.comment) t.value = m.comment;
-  // The radios carry the whole token ("variant=claro"), which is what optOf()
+  // The radios carry the whole token ("ink=light"), which is what optOf()
   // reads back and what markLines() writes. Restoring from the bare value
-  // ("claro") matched nothing, so a forced ink silently reverted to auto on the
+  // ("light") matched nothing, so a forced ink silently reverted to auto on the
   // next copy — the opposite of what pre-filling is for.
-  const tok = m.opts && (m.opts.variant ? 'variant=' + m.opts.variant
-                       : m.opts.glow ? 'glow=' + m.opts.glow : '');
+  const opt = m.opts ? GATE_OPTS.find(o => m.opts[o]) : undefined;
+  const tok = opt ? opt + '=' + m.opts[opt] : '';
   if (tok) {
     const r = document.querySelector('[data-opt][data-key="' + CSS.escape(m.key)
                                      + '"][value="' + tok + '"]');
@@ -915,7 +956,7 @@ def zoom_div() -> str:
 
 def header_line(page: str, job: str) -> str:
     stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    return f"# {NAME} — {job} · copiado de {page} em {stamp}"
+    return f"# {NAME} — {job} · copied from {page} at {stamp}"
 
 
 # ---------------------------------------------------------------- the launcher

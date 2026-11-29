@@ -1290,6 +1290,14 @@ def write_contact_sheet(job: Path, groups: "list[RoomGroup]", prof: Profile,
         "catalog": catalog_path.read_text(encoding="utf-8")
                    if catalog_path.exists() else "",
         "slugs": list(vocab.order) if vocab else [],
+        # The catalogue's shape, handed over from `rooms.py`, the one place it is
+        # spelled: how many cells a row has, which of them the room editor
+        # rewrites, what it writes as the source, and what a room's name is.
+        "columns": len(rooms.COLUMNS),
+        "col": {"room": rooms.COL_ROOM, "index": rooms.COL_INDEX,
+                "file": rooms.COL_FILE, "source": rooms.COL_SOURCE},
+        "manual": rooms.MANUAL,
+        "room_re": rooms.ROOM_RE.pattern,
     }).replace("</", "<\\/")
 
     # The command that reopens this sheet with its buttons alive, and the one-click
@@ -1630,6 +1638,7 @@ function copyOut(text, btn, done, back) {{
    it in JS would go stale the first time a column moved.                      */
 
 const PAY = JSON.parse(document.getElementById('payload').textContent);
+const ROOM_RE = new RegExp(PAY.room_re);
 const sels = () => [...document.querySelectorAll('select.rm')];
 const ORIG = new Map(sels().map(s => [s, s.dataset.room]));
 
@@ -1648,7 +1657,7 @@ function nextFree(amb) {{
   // what asking for a new one twice means. To put both in the same second
   // bedroom, send the first and then pick QUARTO_02 by name for the rest.
   const used = new Set(roomsInPlay()
-    .map(r => r.match(/^(.*)_(\\d{{2}})$/))
+    .map(r => r.match(ROOM_RE))
     .filter(m => m && m[1] === amb).map(m => parseInt(m[2])));
   let i = 1;
   while (used.has(i)) i++;
@@ -1710,19 +1719,20 @@ function catalogText() {{
   const out = PAY.catalog.split('\\n').map(line => {{
     if (!line.startsWith('|') || !line.endsWith('|')) return line;
     const cells = line.slice(1, -1).split('|');
-    if (cells.length !== 7) return line;
+    if (cells.length !== PAY.columns) return line;
     if (cells.every(c => /^[-: ]*$/.test(c))) return line;   // separator row
-    const file = cells[4].trim().replace(/^`|`$/g, '');
+    const col = PAY.col;
+    const file = cells[col.file].trim().replace(/^`|`$/g, '');
     const to = want[file];
     if (!to) return line;
-    const m = to.match(/^(.*)_(\\d{{2}})$/);
-    if (!m || (cells[0].trim() === m[1] && cells[2].trim() === m[2])) return line;
-    // Cell 1 is `Visto` and is deliberately untouched: it records what the last
+    const m = to.match(ROOM_RE);
+    if (!m || (cells[col.room].trim() === m[1] && cells[col.index].trim() === m[2])) return line;
+    // The `Seen` cell is deliberately untouched: it records what the last
     // *check* saw, and this is not a check. Leaving it is what makes the gap
     // between the two columns proof that the change was yours.
     const put = (i, v) =>
       cells[i] = ' ' + v.padEnd(Math.max(cells[i].length - 2, v.length)) + ' ';
-    put(0, m[1]); put(2, m[2]); put(5, 'manual');
+    put(col.room, m[1]); put(col.index, m[2]); put(col.source, PAY.manual);
     changed++;
     return '|' + cells.join('|') + '|';
   }}).join('\\n');
@@ -2456,10 +2466,10 @@ def classify_rooms(job: Path, groups: "list[RoomGroup]",
                     break
                 if why := c.failed.get(key):
                     # Checked and unanswerable is not the same as unchecked, and
-                    # `Origem` is where the two are told apart: `none` says no
+                    # `Source` is where the two are told apart: `none` says no
                     # answer stands behind this name, so the sheet asks you.
                     answer, note, source = (rooms.UNKNOWN,
-                                            f"não foi possível classificar: {why}",
+                                            f"could not be classified: {why}",
                                             "none")
                     break
             if answer is None:

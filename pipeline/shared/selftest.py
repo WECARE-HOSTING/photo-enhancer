@@ -74,7 +74,8 @@ behind the mark in `6_Banheiro_3` are busy enough to turn the glow on.
 9. One `_edit.jpg` deleted: `approve` refuses, `develop --force` refuses over
    the paid edits, a re-run does only the missing one.
 10. `gate.txt` as the edit page writes it: a mark with no sentence is refused,
-    so are `+` notes alone; then one retouch, the old edit shelved as `_edit_r1`.
+    so are `note` lines alone, and so is a line in the grammar before this one,
+    by its number; then one retouch, the old edit shelved as `_edit_r1`.
 11. `edit --approve` and `mark` are refused; `approve` is refused while
     `gate.txt` sends a photo back; cleared, it opens the watermark stage and
     takes the page and the shelved edits with it.
@@ -375,7 +376,8 @@ class Sheet(HTMLParser):
 
 class GatePage(HTMLParser):
     """The edit and watermark `review.html`: the checkboxes in page order —
-    what `boxes()` in `gate.BASE_JS` walks — the ink radios, and GATE_HEADER."""
+    what `boxes()` in `gate.BASE_JS` walks — the ink radios, GATE_HEADER, and the
+    two words of the grammar the page was handed."""
 
     def __init__(self, path: Path):
         super().__init__(convert_charrefs=True)
@@ -386,6 +388,9 @@ class GatePage(HTMLParser):
         self.close()
         m = re.search(r"^const GATE_HEADER = (.+);$", self.html, re.M)
         self.header = json.loads(m.group(1)) if m else None
+        m = re.search(r'^const GATE_REDO = ("[^"]*"), GATE_NOTE = ("[^"]*");$', self.html, re.M)
+        self.redo, self.note = (json.loads(m.group(1)), json.loads(m.group(2))) if m \
+            else (None, None)
 
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
@@ -411,40 +416,43 @@ def picks_text(sheet: Sheet, chosen: "set[str]", notes: "dict[str, str]") -> str
     return PICKS_HEADER + "\n".join(lines) + "\n"
 
 
-def next_free(amb: str, rooms: "list[str]") -> str:
-    """`nextFree()`: the lowest room number this ambiente does not use yet."""
+def next_free(amb: str, rooms: "list[str]", room_re: str) -> str:
+    """`nextFree()`: the lowest index this kind of room does not use yet, by the
+    room pattern the page was handed."""
     used = {int(m.group(2)) for r in rooms
-            if (m := re.fullmatch(r"(.*)_(\d{2})", r)) and m.group(1) == amb}
+            if (m := re.search(room_re, r)) and m.group(1) == amb}
     i = 1
     while i in used:
         i += 1
     return f"{amb}_{i:02d}"
 
 
-def catalog_text(catalog: str, want: "dict[str, str]") -> "tuple[str, int]":
+def catalog_text(pay: dict, want: "dict[str, str]") -> "tuple[str, int]":
     """`catalogText()`: the catalogue the page was handed, with the cells of every
-    photograph now under a different room rewritten in place."""
-    changed, out = 0, []
-    for line in catalog.split("\n"):
+    photograph now under a different room rewritten in place — by the shape the
+    page was handed with it: the column count, the cells' positions, the source
+    it writes and the room pattern."""
+    col, changed, out = pay["col"], 0, []
+    for line in pay["catalog"].split("\n"):
         if not (line.startswith("|") and line.endswith("|")):
             out.append(line)
             continue
         cells = line[1:-1].split("|")
-        if len(cells) != 7 or all(re.fullmatch(r"[-: ]*", c) for c in cells):
+        if len(cells) != pay["columns"] or all(re.fullmatch(r"[-: ]*", c) for c in cells):
             out.append(line)
             continue
-        to = want.get(re.sub(r"^`|`$", "", cells[4].strip()))
-        m = re.fullmatch(r"(.*)_(\d{2})", to or "")
-        if not to or not m or (cells[0].strip() == m.group(1)
-                               and cells[2].strip() == m.group(2)):
+        to = want.get(re.sub(r"^`|`$", "", cells[col["file"]].strip()))
+        m = re.search(pay["room_re"], to or "")
+        if not to or not m or (cells[col["room"]].strip() == m.group(1)
+                               and cells[col["index"]].strip() == m.group(2)):
             out.append(line)
             continue
 
         def put(i, v):
             cells[i] = " " + v.ljust(max(len(cells[i]) - 2, len(v))) + " "
-        put(0, m.group(1))
-        put(2, m.group(2))
-        put(5, "manual")
+        put(col["room"], m.group(1))
+        put(col["index"], m.group(2))
+        put(col["source"], pay["manual"])
         changed += 1
         out.append("|" + "|".join(cells) + "|")
     return "\n".join(out), changed
@@ -452,11 +460,14 @@ def catalog_text(catalog: str, want: "dict[str, str]") -> "tuple[str, int]":
 
 def gate_text(page: GatePage, marks: "dict[str, tuple[bool, str, str]]") -> str:
     """`payload()` in `gate.BASE_JS`: GATE_HEADER, then one line per photograph,
-    in page order, that is ticked or has something written under it.
+    in page order, that is ticked or has something written under it — `redo` or
+    `note`, in the words the page was handed.
     `marks` is key -> (ticked, what is in the box, the radio's value)."""
     unknown = set(marks) - set(page.keys)
     if unknown:
         raise Fail(f"the page has no photo {sorted(unknown)} to mark")
+    if not (page.redo and page.note):
+        raise Fail("the page was not handed the gate.txt grammar")
     out = []
     for k in page.keys:
         ticked, note, opt = marks.get(k, (False, "", ""))
@@ -465,8 +476,8 @@ def gate_text(page: GatePage, marks: "dict[str, tuple[bool, str, str]]") -> str:
             note = (note + " " if note else "") + opt
         if not ticked and not note:
             continue
-        name = ("" if ticked else "+") + k
-        out.append(name.ljust(28) + "# " + note if note else name)
+        name = (page.redo if ticked else page.note) + " " + k
+        out.append(name.ljust(33) + "# " + note if note else name)
     return page.header + "\n" + "\n".join(out) + "\n"
 
 
@@ -497,7 +508,7 @@ def catalog(sel: Path) -> "dict[str, dict]":
     """`rooms.md`, by filename."""
     out = {}
     for c in table_rows((sel / "rooms.md").read_text(encoding="utf-8"), 7):
-        if c[4] != "Arquivo":
+        if c[4] != "File":
             out[c[4].strip("`")] = {"ambiente": c[0], "visto": c[1], "sala": c[2],
                                     "label": c[3], "source": c[5], "note": c[6]}
     return out
@@ -508,7 +519,7 @@ def selection_picks(path: Path) -> "set[str]":
 
 
 def inks_of(path: Path) -> "dict[str, str]":
-    return dict(re.findall(r"^\| `([^`]+)` \| (escuro|claro) \|",
+    return dict(re.findall(r"^\| `([^`]+)` \| (dark|light) \|",
                            path.read_text(encoding="utf-8"), re.M))
 
 
@@ -886,7 +897,7 @@ def step_select(t: Test) -> None:
           "something besides the bathroom was filed as BANHEIRO — WC- read as a room?")
     check(not any("WC" in r["label"] for r in cat.values()),
           "the property's folder was taken as a room label")
-    check((t.sel / "rooms.md").read_text(encoding="utf-8").startswith(f"# {SHOOT} — Ambientes"),
+    check((t.sel / "rooms.md").read_text(encoding="utf-8").startswith(f"# {SHOOT} — Rooms"),
           "rooms.md is not titled by the delivery")
 
     sel = t.sel / "selection.md"
@@ -924,7 +935,8 @@ def step_select_free(t: Test) -> None:
     def move(name: str, to: str) -> str:
         i = next(i for i, g in enumerate(groups) if name in g)
         if to.startswith("new:"):
-            to = next_free(to[4:], sheet.rooms + [r for r in rooms if r not in sheet.rooms])
+            to = next_free(to[4:], sheet.rooms + [r for r in rooms if r not in sheet.rooms],
+                           sheet.payload["room_re"])
         rooms[i] = to
         return to
 
@@ -933,7 +945,7 @@ def step_select_free(t: Test) -> None:
     check(new == f"{MOVE_TO_NEW[1]}_02", f"'+ novo {MOVE_TO_NEW[1]}' would make {new}")
     move(MOVE_LABELLED[0], MOVE_LABELLED[1])
     want = {f: room for g, room in zip(groups, rooms) for f in g}
-    text, changed = catalog_text(sheet.payload["catalog"], want)
+    text, changed = catalog_text(sheet.payload, want)
     check(changed == 3, f"the page would rewrite {changed} row(s), not 3")
     write_like_server(t.sel / "rooms.md", text)
 
@@ -1066,7 +1078,7 @@ def step_develop(t: Test) -> None:
     check(card.index("## Developed ") < card.index("## Entered edit "),
           "job.md does not record the develop before the advance")
     record = (t.job / "gate.md").read_text(encoding="utf-8")
-    check("## selection · rodada 1 · " in record and f"| `{PICKS[0]}` | ok | {PICK_NOTE} |" in record,
+    check("## selection · round 1 · " in record and f"| `{PICKS[0]}` | ok | {PICK_NOTE} |" in record,
           "gate.md does not record the selection with its note")
     check(hashes(t.sel) == selection_before, "develop changed something in 0_selection/")
     check(next_line(p) == f"./pe edit {N}", f"develop's next is {next_line(p)!r}")
@@ -1082,7 +1094,7 @@ def step_develop(t: Test) -> None:
     check(hashes(t.sel) == selection_before, "develop --force changed something in 0_selection/")
     check(t.stage_folders() == [S0, S1], f"after --force the job holds {t.stage_folders()}")
     record = (t.job / "gate.md").read_text(encoding="utf-8")
-    check("## selection · rodada 2 · " in record, "develop --force recorded no second selection round")
+    check("## selection · round 2 · " in record, "develop --force recorded no second selection round")
     check((t.job / "job.md").read_text(encoding="utf-8").count("\n## Developed ") == 2,
           "job.md does not record both develops")
 
@@ -1146,8 +1158,8 @@ def step_rework(t: Test) -> None:
     gate, record = t.edit / "gate.txt", t.job / "gate.md"
     page = GatePage(t.edit / "review.html")
 
-    def refused(marks, says):
-        write_like_server(gate, gate_text(page, marks))
+    def refused(text, says):
+        write_like_server(gate, text)
         snap = gate.read_bytes(), record.read_bytes()
         p = t.pe("edit", N, "--rework", "--no-serve", code=1)
         check(says in p.stderr, f"--rework was not refused with {says!r}")
@@ -1156,10 +1168,13 @@ def step_rework(t: Test) -> None:
         check(not list(t.edit.glob("*_edit_r*.jpg")), "a refused --rework shelved an edit")
         return p
 
-    p = refused({target: (True, "", ""), kept: (False, KEEP_NOTE, "")},
+    p = refused(gate_text(page, {target: (True, "", ""), kept: (False, KEEP_NOTE, "")}),
                 "error: 1 foto(s) marcada(s) sem comentário:")
     check(target in p.stderr, "the refusal does not name the silent photo")
-    refused({kept: (False, KEEP_NOTE, "")}, "só tem linhas `+`")
+    refused(gate_text(page, {kept: (False, KEEP_NOTE, "")}), "has only `note` lines")
+    # A request in the grammar before this one, a bare name: an error naming the
+    # line, never a photo quietly read the wrong way round.
+    refused(f"{page.header}\n{target}   # {ASK}\n", f"line 2: {target}   # {ASK}")
 
     old = (t.edit / f"{target}_edit.jpg").read_bytes()
     others = {k: v for k, v in mtimes(t.edit, "*_edit.jpg").items() if not k.startswith(target)}
@@ -1174,13 +1189,13 @@ def step_rework(t: Test) -> None:
     check(shelved.is_file() and shelved.read_bytes() == old, "the old edit was not shelved as _edit_r1")
     check((t.edit / f"{target}_edit.jpg").read_bytes() != old, "the edit did not change")
     log = (t.edit / f"{target}_log.md").read_text(encoding="utf-8")
-    check("## Retoque 1 — " in log and f"| Instrução humana | {ASK} |" in log
-          and f"| Edit anterior | `{target}_edit_r1.jpg` |" in log
-          and "reaproveitada do log" in log, "the retouch was not appended to the log")
+    check("## Retouch 1 — " in log and f"| Human instruction | {ASK} |" in log
+          and f"| Previous edit | `{target}_edit_r1.jpg` |" in log
+          and "reused from the log" in log, "the retouch was not appended to the log")
     check({k: v for k, v in mtimes(t.edit, "*_edit.jpg").items() if not k.startswith(target)} == others,
           "the retouch touched another photo")
     rec = record.read_text(encoding="utf-8")
-    check("## edit · rodada 1 · " in rec and f"| `{target}` | volta | {ASK} |" in rec
+    check("## edit · round 1 · " in rec and f"| `{target}` | redo | {ASK} |" in rec
           and f"| `{kept}` | ok | {KEEP_NOTE} |" in rec, "gate.md does not record the round")
     check(not live_lines(gate), "gate.txt was not reset after the retouch")
     check("- Phase: 3 — retoque" in (t.job / "job.md").read_text(encoding="utf-8"),
@@ -1216,7 +1231,7 @@ def step_edit_approve(t: Test) -> None:
         check(all((t.edit / f).is_file() for f in (name, f"{stem}_edit.jpg", f"{stem}_log.md")),
               f"{stem} is no longer whole in 1_edit/")
     rec = (t.job / "gate.md").read_text(encoding="utf-8")
-    check("## edit · rodada 2 · " in rec and "0 de volta · 9 aprovadas" in rec
+    check("## edit · round 2 · " in rec and "0 sent back · 9 approved" in rec
           and rec.count(f"| `{kept}` | ok | {KEEP_NOTE} |") == 2, "gate.md does not record the approval")
     check("\n## Entered watermark " in (t.job / "job.md").read_text(encoding="utf-8"),
           "job.md does not record the advance")
@@ -1232,18 +1247,18 @@ def step_mark(t: Test) -> None:
     check(not list(t.edit.glob("*_final*")), "a _final landed in 1_edit/")
     inks = inks_of(t.wm / "watermark.md")
     check(len(inks) == 9, "watermark.md does not have a row per photo")
-    check(set(inks.values()) == {"escuro", "claro"}, "the delivery did not exercise both inks")
+    check(set(inks.values()) == {"dark", "light"}, "the delivery did not exercise both inks")
     for f in ("review.html", "gate.txt", "Open.command"):
         check((t.wm / f).is_file(), f"no 2_watermark/{f}")
     check(next_line(p) == f"./pe approve {N}", f"mark's next is {next_line(p)!r}")
 
     target = "BANHEIRO_01_0001"
     auto = inks[target]
-    force = "claro" if auto == "escuro" else "escuro"
+    force = "light" if auto == "dark" else "dark"
     page = GatePage(t.wm / "review.html")
-    check(f"variant={force}" in page.radios.get(target, []), "the page offers no such ink")
+    check(f"ink={force}" in page.radios.get(target, []), "the page offers no such ink")
     write_like_server(t.wm / "gate.txt",
-                      gate_text(page, {target: (True, INK_NOTE, f"variant={force}")}))
+                      gate_text(page, {target: (True, INK_NOTE, f"ink={force}")}))
     before = mtimes(t.wm, "*_final.jpg")
     p = t.pe("mark", N, "--rework", "--no-serve")
     check("rework      1 foto(s), 1 arquivo(s) apagado(s)" in p.stdout
@@ -1257,7 +1272,7 @@ def step_mark(t: Test) -> None:
     inks2 = inks_of(t.wm / "watermark.md")
     check(inks2[target] == force and all(inks2[k] == v for k, v in inks.items() if k != target),
           "watermark.md does not show the forced ink on that photo alone")
-    check(f"| `{target}` | volta | {INK_NOTE} · `variant={force}` |"
+    check(f"| `{target}` | redo | {INK_NOTE} · `ink={force}` |"
           in (t.job / "gate.md").read_text(encoding="utf-8"), "gate.md does not record the forced ink")
     t.checkpoint("marked")
 
@@ -1293,7 +1308,7 @@ def step_deliver(t: Test) -> None:
     check(not [x for x in t.job.iterdir() if x.name.endswith(".partial")],
           "a .partial folder outlived the approval")
     rec = (t.job / "gate.md").read_text(encoding="utf-8")
-    check("## watermark · rodada 2 · " in rec, "gate.md does not record the approval of the mark")
+    check("## watermark · round 2 · " in rec, "gate.md does not record the approval of the mark")
     check("\n## Entered delivery " in (t.job / "job.md").read_text(encoding="utf-8"),
           "job.md does not record the advance")
     check(next_line(p) == f"./pe upload {N}", f"after approval, status says {next_line(p)!r}")
@@ -1442,7 +1457,7 @@ def step_reapprove(t: Test) -> None:
     card = (t.copy / "job.md").read_text(encoding="utf-8")
     check(card.count("\n## Entered delivery ") == 2 and "\n## Restored " in card,
           "the remote's job.md does not carry the restore and the second approval")
-    check("## watermark · rodada 3 · " in (t.copy / "gate.md").read_text(encoding="utf-8"),
+    check("## watermark · round 3 · " in (t.copy / "gate.md").read_text(encoding="utf-8"),
           "the remote's gate.md does not record the second approval")
     t.state["copy"] = copy
 
@@ -1564,7 +1579,7 @@ STEPS = (
     ("8 edit: every photo has _edit.jpg and _log.md", step_edit, "edit"),
     ("9 a missing _edit blocks approve, develop --force refuses over paid edits, a re-run does only it",
      step_missing_edit, None),
-    ("10 edit --rework: silent and note-only marks refused, one retouch shelved",
+    ("10 edit --rework: silent, note-only and old-grammar marks refused, one retouch shelved",
      step_rework, "rework"),
     ("11 approve at edit: refused while marked, then 2_watermark/", step_edit_approve, None),
     ("12 mark: every photo marked, forced ink by --rework, --rebrand", step_mark, None),
@@ -1613,28 +1628,43 @@ def parsers(scratch: Path) -> int:
             fails.append(f"{what}: got {got!r}, want {want!r}")
 
     # gate.parse — a Windows paste, a note with a `#` in it, a path, a suffix,
-    # an indented comment, and the two options a comment can carry.
+    # an indented comment, the word in capitals and spaced with a tab, and the
+    # two options a comment can carry.
     p = scratch / "gate.txt"
     p.write_bytes((
-        "# gate.txt — Job_0029_WC-00123-Casa-Teste · copiado de review.html em 2026-11-29T10:00:00+00:00\r\n"
+        "# gate.txt — Job_0029_WC-00123-Casa-Teste · copied from review.html at 2026-11-29T10:00:00+00:00\r\n"
         "\r\n"
-        "SALA_01_0001                # sofá saiu com textura plástica, refazer\r\n"
-        "+COZINHA_01_0001            # bancada clareou, mas passa\r\n"
-        "QUARTO_01_0001_edit.jpg\r\n"
-        "jobs/Job_0029_X/1_edit/SUITE_01_0001.jpg   # foto #2 ficou escura\r\n"
-        "   # só uma nota, sem nome\r\n"
-        "+BANHEIRO_01_0001           # sumiu, variant=claro. refazer\r\n"
-        "SALA_01_0002 # glow=on\r\n").encode("utf-8"))
-    marks, unknown = gate.parse(p)
+        "redo SALA_01_0001                # the sofa came out plastic, redo it\r\n"
+        "note COZINHA_01_0001             # the counter got brighter, but it passes\r\n"
+        "redo QUARTO_01_0001_edit.jpg\r\n"
+        "REDO\tjobs/Job_0029_X/1_edit/SUITE_01_0001.jpg   # photo #2 came out dark\r\n"
+        "   # only a note, no name\r\n"
+        "note   BANHEIRO_01_0001          # gone, ink=light. redo it\r\n"
+        "redo SALA_01_0002 # glow=on\r\n").encode("utf-8"))
+    marks = gate.parse(p)
     eq("gate.parse", [(m.key, m.back, m.comment, m.opts) for m in marks], [
-        ("SALA_01_0001", True, "sofá saiu com textura plástica, refazer", {}),
-        ("COZINHA_01_0001", False, "bancada clareou, mas passa", {}),
+        ("SALA_01_0001", True, "the sofa came out plastic, redo it", {}),
+        ("COZINHA_01_0001", False, "the counter got brighter, but it passes", {}),
         ("QUARTO_01_0001_edit.jpg", True, "", {}),
-        ("jobs/Job_0029_X/1_edit/SUITE_01_0001.jpg", True, "foto #2 ficou escura", {}),
-        ("BANHEIRO_01_0001", False, "sumiu, refazer", {"variant": "claro"}),
+        ("jobs/Job_0029_X/1_edit/SUITE_01_0001.jpg", True, "photo #2 came out dark", {}),
+        ("BANHEIRO_01_0001", False, "gone, redo it", {"ink": "light"}),
         ("SALA_01_0002", True, "", {"glow": "on"})])
-    eq("gate.parse unknown", unknown, [])
-    eq("gate.parse missing file", gate.parse(scratch / "absent.txt"), ([], []))
+    eq("gate.parse missing file", gate.parse(scratch / "absent.txt"), [])
+    # The grammar before this one — a bare name, a `+` — and a verb with no name:
+    # each refused by its line number, with both forms shown. The good line is
+    # not named.
+    p.write_text("# copied\nSALA_01_0001   # the old way\n+COZINHA_01_0001\nredo\n"
+                 "note QUARTO_01_0001\n", encoding="utf-8")
+    try:
+        gate.parse(p)
+        eq("gate.parse old grammar", "accepted", "ValueError")
+    except ValueError as e:
+        eq("gate.parse names each bad line, and only those",
+           [x in str(e) for x in ("line 2: SALA_01_0001   # the old way",
+                                  "line 3: +COZINHA_01_0001", "line 4: redo", "line 5")],
+           [True, True, True, False])
+        eq("gate.parse shows both forms",
+           ("redo NAME   #" in str(e), "note NAME   #" in str(e)), (True, True))
     p.write_text("{\\rtf1\\ansi\\deff0 SALA_01_0001}", encoding="utf-8")
     try:
         gate.parse(p)
@@ -1667,8 +1697,8 @@ def parsers(scratch: Path) -> int:
     cat = scratch / "catalog"
     cat.mkdir()
     (cat / "rooms.md").write_text("\n".join([
-        "# x — Ambientes", "",
-        "| Ambiente | Visto | Sala | Rótulo do fotógrafo | Arquivo | Origem | Nota |",
+        "# x — Rooms", "",
+        "| Room | Seen | Index | Photographer label | File | Source | Note |",
         "|---|---|---|---|---|---|---|",
         "| SALA | SALA | 01 | Sala Cobertura | `2_Sala Cobertura_11.JPG` | filename | — |",
         "| COZINHA | SALA | 01 | Sala Cobertura | `2_Sala Cobertura_13.JPG` | manual | — |",

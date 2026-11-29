@@ -439,7 +439,7 @@ class Classification:
     # folded filename -> what went wrong. Per-image mode only, and deliberately
     # separate from `named`: a photograph the model *looked at* and could not place
     # was checked and came back unknown, while one whose call failed was never
-    # checked at all. Both end at NAO_IDENTIFICADO and the catalogue's `Origem`
+    # checked at all. Both end at NAO_IDENTIFICADO and the catalogue's `Source`
     # column is where the difference shows — `vision` against `none`.
     failed: "dict[str, str]" = field(default_factory=dict)
     per_image: bool = False

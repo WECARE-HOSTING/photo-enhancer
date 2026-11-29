@@ -2,7 +2,7 @@
 """Put the WeCare mark on one photo, in the corner, legible over whatever is there.
 
     ./_config/.venv/bin/python "pipeline/2_watermark/mark.py" "jobs/Job_0029_Casa/1_edit/SALA_01_0001_edit.jpg" --out /tmp/try
-    ./_config/.venv/bin/python "pipeline/2_watermark/mark.py" <photo> --variant claro
+    ./_config/.venv/bin/python "pipeline/2_watermark/mark.py" <photo> --variant light
 
 Reads `<name>_edit.jpg`, writes `<name>_final.jpg` beside it. The API's output is
 never touched, which is what makes re-marking free: change a number below, run
@@ -71,7 +71,7 @@ from PIL import Image, ImageFilter
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "shared"))
 import paths  # noqa: E402
 
-# `claro` and `escuro` name the INK, not the background. The black one goes on a
+# `light` and `dark` name the INK, not the background. The black one goes on a
 # light wall; the white one goes on a dark room. Reading these backwards is the
 # obvious mistake and the reason this comment is here.
 LOGO_DARK_INK = paths.LOGOS_DIR / "logo-dark.png"
@@ -100,7 +100,10 @@ JPEG_SUBSAMPLING = 0
 
 SUFFIX = "_final"
 SOURCE_SUFFIX = "_edit"
-VARIANTS = ("escuro", "claro")
+# The two inks by name: what `watermark.md` records, what the gate page's radios
+# write as `ink=dark` / `ink=light`, and what the CLI takes.
+DARK, LIGHT = "dark", "light"
+VARIANTS = (DARK, LIGHT)
 
 # One row per photo, one file per job, in its watermark folder — see
 # `batch.py`'s `write_record`.
@@ -149,7 +152,7 @@ class Logo:
         a = np.asarray(self.im).astype(float)
         alpha = a[..., 3] / 255.0
         self.L = float((luminance(a[..., :3]) * alpha).sum() / alpha.sum())
-        self.name = "claro" if self.L > 0.5 else "escuro"
+        self.name = LIGHT if self.L > 0.5 else DARK
         self.path = path
 
     @classmethod
@@ -271,12 +274,12 @@ def run(edit: Path, out_dir: "Path | None" = None, emit=print,
         c_dark, c_light = contrast(L, dark.L), contrast(L, light.L)
 
         if variant in VARIANTS:
-            art = dark if variant == "escuro" else light
-            best = c_dark if variant == "escuro" else c_light
-            why = "forçada"
+            art = dark if variant == DARK else light
+            best = c_dark if variant == DARK else c_light
+            why = "forced"
         else:
             art, best = (dark, c_dark) if c_dark >= c_light else (light, c_light)
-            why = "contraste"
+            why = "contrast"
 
         lw, lh, m = geometry(W, H, art)
         auto_glow = best < MIN_CONTRAST or std > BUSY_STD
@@ -296,8 +299,8 @@ def run(edit: Path, out_dir: "Path | None" = None, emit=print,
         "stem": stem, "dest": dest, "variant": art.name, "why": why,
         "L": L, "std": std, "c_dark": c_dark, "c_light": c_light,
         "contrast": best, "glow": use_glow,
-        "reason": ("contraste < " + str(MIN_CONTRAST) if best < MIN_CONTRAST
-                   else "fundo agitado" if std > BUSY_STD else ""),
+        "reason": ("contrast < " + str(MIN_CONTRAST) if best < MIN_CONTRAST
+                   else "busy background" if std > BUSY_STD else ""),
         "box": (m, m, lw, lh), "size": (W, H),
         "logo": art.path.name,
     }

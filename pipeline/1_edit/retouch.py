@@ -79,14 +79,24 @@ fail = fal.fail
 # still works, just slower. See `_dependencies.md`.
 SOURCE_URL_RE = re.compile(r"^\|\s*Uploaded source\s*\|\s*(\S+)\s*\|", re.M)
 
-# Counts how many retouches a log already records, so the next block is numbered.
-ROUND_RE = re.compile(r"^## Retoque (\d+) ", re.M)
+# The heading of one retouch block, `## Retouch N — <stamp>`, and the labels of
+# its rows. `history()` reads the heading and three of the rows back — which is
+# what turns the block below from a record into a format with a second reader.
+# `run()` writes them from these same names, so the writer and the reader cannot
+# drift.
+HEADING = "Retouch"
+ROW_INSTRUCTION = "Human instruction"
+ROW_EDITED = "Edited image"
+ROW_REFERENCE = "Reference original"
+ROW_PREVIOUS = "Previous edit"
+ROW_RESULT = "Result"
 
-# The heading of one retouch block, and the rows inside it. `history()` reads
-# both back — which is what turns the block below from a record into a format
-# with a second reader. Deliberately loose about the dash and the spacing: these
-# files are hand-editable and a page with one gap beats a page that will not draw.
-BLOCK_RE = re.compile(r"^## Retoque (\d+)\b[ \t]*[—–-]?[ \t]*(.*)$", re.M)
+# Counts how many retouches a log already records, so the next block is numbered.
+ROUND_RE = re.compile(rf"^## {HEADING} (\d+) ", re.M)
+
+# Deliberately loose about the dash and the spacing: these files are
+# hand-editable and a page with one gap beats a page that will not draw.
+BLOCK_RE = re.compile(rf"^## {HEADING} (\d+)\b[ \t]*[—–-]?[ \t]*(.*)$", re.M)
 ROW_RE = re.compile(r"^\|([^|]+)\|(.*)\|[ \t]*$", re.M)
 
 
@@ -145,9 +155,9 @@ def history(log: "Path") -> "list[Round]":
         out.append(Round(
             n=int(head.group(1)),
             when=head.group(2).strip(),
-            instruction=_bare(got.get("instrução humana", "")),
-            previous=_bare(got.get("edit anterior", "")),
-            result=_bare(got.get("resultado", "").split("·")[0]),
+            instruction=_bare(got.get(ROW_INSTRUCTION.lower(), "")),
+            previous=_bare(got.get(ROW_PREVIOUS.lower(), "")),
+            result=_bare(got.get(ROW_RESULT.lower(), "").split("·")[0]),
             model=_bare(got.get("model", "")),
         ))
     out.sort(key=lambda r: r.n)
@@ -206,15 +216,15 @@ def original_reference(source: Path, log: Path, emit) -> "tuple[str, str]":
     """
     known = recorded_source_url(log)
     if known and fal.url_alive(known):
-        emit(f"original    reaproveitada do log · {known}")
-        return known, "reaproveitada do log"
+        emit(f"original    reused from the log · {known}")
+        return known, "reused from the log"
 
-    why = "log não tem a URL" if not known else "a URL do log não responde mais"
-    emit(f"original    {why} — reenviando {source.name}")
+    why = "the log has no URL" if not known else "the log's URL no longer answers"
+    emit(f"original    {why} — uploading {source.name} again")
     data, mime_type, _, _, sent = fal.prepare_upload(source)
     url = fal.upload(data, mime_type,
                      file_name=f"photo{'.jpg' if sent else source.suffix or ''}")
-    return url, f"reenviada ({why})"
+    return url, f"uploaded again ({why})"
 
 
 def run(source: Path, edit: Path, instruction: str,
@@ -308,33 +318,33 @@ def run(source: Path, edit: Path, instruction: str,
 
     n = next_round(log)
     block = [
-        "", f"## Retoque {n} — "
+        "", f"## {HEADING} {n} — "
             f"{datetime.now(timezone.utc).isoformat(timespec='seconds')}", "",
         "| | |", "|---|---|",
         # `cell()` for the same reason gate.md uses it: a `|` in the sentence
         # ends the row early. It was harmless while nothing read this back;
         # `history()` reads it back, so the sentence on the page would be the
         # sentence up to the first pipe. The prompt fence below stays verbatim.
-        f"| Instrução humana | {gate.cell(instruction)} |",
-        f"| Imagem editada | `{edit.name}` · {edit_w}×{edit_h} "
+        f"| {ROW_INSTRUCTION} | {gate.cell(instruction)} |",
+        f"| {ROW_EDITED} | `{edit.name}` · {edit_w}×{edit_h} "
         f"· {len(upload_bytes) / 1e6:.2f} MB |",
-        f"| Original de referência | {original_url} · {how} |",
+        f"| {ROW_REFERENCE} | {original_url} · {how} |",
         f"| Model | `{model}` |",
-        f"| Prompt | `RETOUCH_PROMPT.md` #{frame_id} + a instrução "
+        f"| Prompt | `RETOUCH_PROMPT.md` #{frame_id} + the instruction "
         f"· {len(prompt)} chars |",
     ]
     block += fal.settings_row(model, payload, edit_w, edit_h)
     block += [
-        f"| Edit anterior | {f'`{shelved.name}`' if shelved else '—'} |",
+        f"| {ROW_PREVIOUS} | {f'`{shelved.name}`' if shelved else '—'} |",
         f"| Timing | {t_total:.0f}s total — upload {t_upload:.1f}s · generate "
         f"{t_generate:.0f}s · download {t_download:.1f}s |",
-        f"| Resultado | `{edit.name}` · {out_w}×{out_h} · "
+        f"| {ROW_RESULT} | `{edit.name}` · {out_w}×{out_h} · "
         f"[fal url]({images[0]['url']}) |",
     ]
     if result.get("description"):
         block += ["", f"### Model description of retouch {n}", "",
                   f"> {result['description']}"]
-    block += ["", f"### Prompt as sent (retoque {n})", "", "```", prompt, "```", ""]
+    block += ["", f"### Prompt as sent (retouch {n})", "", "```", prompt, "```", ""]
 
     if not log.exists():
         # Phase 1's log was deleted by hand. Start one rather than lose the record

@@ -99,7 +99,7 @@ def sort_key(stem: str) -> tuple:
 @dataclass
 class Ask:
     """One thing a human asked of one photograph, and what came of it."""
-    label: str          # "retoque 1" · "rodada 2" — what to call it on the page
+    label: str          # "retouch 1" · "round 2" — what to call it on the page
     text: str           # the sentence, verbatim
     when: str = ""
     previous: str = ""  # the edit that request replaced, if it produced one
@@ -119,7 +119,7 @@ def merge(job: Path, logs: "dict[str, list]", rounds: "list") -> "dict[str, list
     out: "dict[str, list[Ask]]" = {}
 
     for stem, history in logs.items():
-        out[stem] = [Ask(label=f"retoque {r.n}", text=r.instruction, when=r.when,
+        out[stem] = [Ask(label=f"retouch {r.n}", text=r.instruction, when=r.when,
                          previous=r.previous)
                      for r in history if r.instruction]
 
@@ -130,7 +130,7 @@ def merge(job: Path, logs: "dict[str, list]", rounds: "list") -> "dict[str, list
             asks = out.setdefault(key, [])
             if any(a.text == note for a in asks):
                 continue            # the retouch it produced is already listed
-            asks.append(Ask(label=f"rodada {a_pass.round_n}", text=note,
+            asks.append(Ask(label=f"round {a_pass.round_n}", text=note,
                             when=a_pass.when,
                             kind="failed" if back else "kept"))
     return out

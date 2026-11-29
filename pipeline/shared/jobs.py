@@ -444,8 +444,9 @@ def write_index(archived: "dict[int, str] | None" = None) -> None:
 def _sent_back(folder: Path, known: "set[str]") -> "list[str]":
     """The photos a stage folder's `gate.txt` sends back, as source stems."""
     try:
-        marks, _ = gate.parse(folder / gate.NAME)
-    except ValueError:                  # Rich Text — the stage script says so
+        marks = gate.parse(folder / gate.NAME)
+    except ValueError:                  # Rich Text, or a line in neither form —
+                                        # the stage script says so
         return []
     return [k for m in marks
             if m.back and (k := strip_result(Path(m.key).stem)) in known]
@@ -455,8 +456,8 @@ def status(job: Path) -> dict:
     """Where the job is, what it holds, and the one command that comes next.
 
     Every answer is read off the files, the same way the stage scripts decide:
-    a photo without an `_edit` is still to edit, a line in `gate.txt` without a
-    `+` is a photo going back.
+    a photo without an `_edit` is still to edit, a `redo` line in `gate.txt` is
+    a photo going back.
 
     `tag` says who may start the next command and what it costs: `PAID` spends
     money at fal.ai, `cents` spends a little, `HUMAN` is a decision only a person

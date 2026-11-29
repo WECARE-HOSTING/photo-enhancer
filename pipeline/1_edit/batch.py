@@ -119,16 +119,16 @@ def resolve(folder: Path) -> "tuple[list, list[str]]":
     if not path.exists():
         return [], []
     try:
-        marks, bad = gate.parse(path)
+        marks = gate.parse(path)
     except ValueError as e:
         sys.exit(f"error: {e}")
 
     known = {p.stem for p in jobs.photos_in(folder)}
-    resolved, unknown = [], list(bad)
+    resolved, unknown = [], []
     for m in marks:
         m.key = jobs.strip_result(Path(m.key).stem)
         (resolved if m.key in known else unknown).append(m)
-    return resolved, [getattr(u, "key", u) for u in unknown]
+    return resolved, [u.key for u in unknown]
 
 
 def read_gate(folder: Path, required: bool) -> "tuple[list, list[str]]":
@@ -321,18 +321,18 @@ def main() -> None:
                   f"foto de {jobs.short(job)} e foram ignoradas: {', '.join(unknown[:4])}")
         back = [m for m in marks if m.back]
 
-        # Only `+` lines: nothing is coming back. Say so and stop, rather than
-        # folding a round, deleting the paste target and then reporting "as N já
-        # têm resultado — use --redo", which is about a different situation
-        # entirely. The notes are still in gate.txt, so a real mark can be added
-        # to them and the same command run again.
+        # Only `note` lines: nothing is coming back. Say so and stop, rather than
+        # folding a round, deleting the paste target and then reporting "all N
+        # already have a result — use --redo", which is about a different
+        # situation entirely. The notes are still in gate.txt, so a real mark can
+        # be added to them and the same command run again.
         if not back:
             sys.exit(
-                f"error: {gate.NAME} só tem linhas `+` — nenhuma foto marcada "
-                "para voltar.\n       Um `+` é uma nota, não um pedido de "
-                "retoque; nada foi enviado e nada foi gravado.\n"
-                f"       Tire o `+` da(s) foto(s) que você quer refazer, ou "
-                f"aprove:\n         " + paths.cmd("approve", n))
+                f"error: {gate.NAME} has only `{gate.NOTE}` lines — no photo is "
+                "marked to go back.\n       A `note` is a remark, not a retouch "
+                "request; nothing was sent and nothing was recorded.\n"
+                f"       Start the line of each photo you want redone with "
+                f"`{gate.REDO}`, or approve:\n         " + paths.cmd("approve", n))
 
         # Refuse BEFORE fold_gate() and before anything is sent. A photo marked
         # with no sentence has nothing to send — phase 3 IS the sentence — and

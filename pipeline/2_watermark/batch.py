@@ -93,15 +93,15 @@ def resolve(edits: Path, marks_dir: Path) -> "tuple[list, list[str]]":
     if not path.exists():
         return [], []
     try:
-        marks, bad = gate.parse(path)
+        marks = gate.parse(path)
     except ValueError as e:
         sys.exit(f"error: {e}")
     known = {p.stem for p in jobs.photos_in(edits)}
-    ok, unknown = [], list(bad)
+    ok, unknown = [], []
     for m in marks:
         m.key = jobs.strip_result(Path(m.key).stem)
         (ok if m.key in known else unknown).append(m)
-    return ok, [getattr(u, "key", u) for u in unknown]
+    return ok, [u.key for u in unknown]
 
 
 def facts_for(edits: Path, photos: "list[Path]",
@@ -125,7 +125,7 @@ def facts_for(edits: Path, photos: "list[Path]",
         o = overrides.get(p.stem, {})
         try:
             out[p.stem] = mark.run(
-                edit, write=False, variant=o.get("variant"),
+                edit, write=False, variant=o.get("ink"),
                 glow={"on": True, "off": False}.get(o.get("glow")))
         except mark.MarcaError:
             pass
@@ -142,25 +142,25 @@ def write_record(job: Path, marks: Path, facts: "dict[str, dict]") -> None:
     whole job: fifty files each repeating the same six settings would be fifty
     copies of one fact.
     """
-    rows = ["| Foto | Tinta | Contraste | Glow | Caixa | Fundo |",
+    rows = ["| Photo | Ink | Contrast | Glow | Box | Background |",
             "|---|---|---|---|---|---|"]
     for stem in sorted(facts):
         f = facts[stem]
         mx, my, lw, lh = f["box"]
         rows.append(
             f"| `{stem}` | {f['variant']} | {f['contrast']:.2f}:1 | "
-            f"{f['reason'] or '—' if f['glow'] else 'não'} | "
+            f"{f['reason'] or '—' if f['glow'] else 'no'} | "
             f"{lw}×{lh} @ {mx} | L {f['L']:.3f} · σ {f['std']:.3f} |")
 
     (marks / RECORD).write_text(
-        f"# {job.name} — marca d'água\n\n"
-        f"_Uma linha por foto. Escrito por `{paths.rel(Path(__file__))}`; nada lê de "
-        "volta._\n\n"
+        f"# {job.name} — watermark\n\n"
+        f"_One row per photo. Written by `{paths.rel(Path(__file__))}`; nothing reads "
+        "it back._\n\n"
         f"| | |\n|---|---|\n"
-        f"| Arte | `{mark.LOGO_DARK_INK.name}` · `{mark.LOGO_LIGHT_INK.name}` |\n"
-        f"| Tamanho | {mark.LOGO_HEIGHT_PCT:.1%} do lado maior (altura) · margem "
-        f"{mark.MARGIN_PCT:.0%} · opacidade {mark.OPACITY:.0%} |\n"
-        f"| Glow quando | contraste < {mark.MIN_CONTRAST} ou desvio > "
+        f"| Art | `{mark.LOGO_DARK_INK.name}` · `{mark.LOGO_LIGHT_INK.name}` |\n"
+        f"| Size | {mark.LOGO_HEIGHT_PCT:.1%} of the long edge (height) · margin "
+        f"{mark.MARGIN_PCT:.0%} · opacity {mark.OPACITY:.0%} |\n"
+        f"| Glow when | contrast < {mark.MIN_CONTRAST} or spread > "
         f"{mark.BUSY_STD} |\n\n" + "\n".join(rows) + "\n",
         encoding="utf-8")
 
@@ -398,7 +398,7 @@ def main() -> None:
         try:
             f = mark.run(edit, out_dir=marks_dir,
                           emit=lambda s: print(f"  [{i}/{len(todo)}] {s}"),
-                          variant=o.get("variant"),
+                          variant=o.get("ink"),
                           glow={"on": True, "off": False}.get(o.get("glow")))
             facts[photo.stem] = f
         except mark.MarcaError as e:
@@ -421,8 +421,8 @@ def main() -> None:
     tally = {}
     for f in facts.values():
         tally[f["variant"]] = tally.get(f["variant"], 0) + 1
-    summary = (f"{len(facts)} marcadas · {tally.get('escuro', 0)} preta · "
-               f"{tally.get('claro', 0)} branca · "
+    summary = (f"{len(facts)} marcadas · {tally.get(mark.DARK, 0)} preta · "
+               f"{tally.get(mark.LIGHT, 0)} branca · "
                f"{sum(1 for f in facts.values() if f['glow'])} com glow · {wall}")
     if failed:
         summary += f" · {len(failed)} falhas"
