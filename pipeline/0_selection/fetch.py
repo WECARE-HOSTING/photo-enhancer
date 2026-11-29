@@ -987,7 +987,13 @@ def main() -> None:
                  f"         {paths.cmd('fetch', '--name', 'WC-00660 - Casa MAD Alter')}")
 
     name = jobs.delivery_name(target) if target else (args.name or default_name(args.source))
+    # Never one that exists: two fetches of one name in the same second would
+    # otherwise gather into one folder — two deliveries merged without a word.
     incoming = paths.INCOMING / f"{jobs.slug(name)}-{stamp()}"
+    n_try = 1
+    while incoming.exists():
+        n_try += 1
+        incoming = incoming.with_name(f"{jobs.slug(name)}-{stamp()}-{n_try}")
 
     print(f"delivery    {name}")
     if target:

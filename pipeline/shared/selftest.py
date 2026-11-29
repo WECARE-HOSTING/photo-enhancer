@@ -1248,6 +1248,8 @@ def step_fetch_short(t: Test) -> None:
     src = second / S0 / "source" / SECOND
     check(sorted(x.name for x in src.iterdir()) == [f["rel"] for f in room[:3]],
           "Job_0030's source/ is not the completed delivery")
+    check(sorted(incoming.iterdir()) == left,
+          "the folder it was fetched from is not left as it was in jobs/.incoming/")
 
     extra = t.scratch / "extra"                  # the photographer re-sends the folder
     paint(extra / SECOND / room[3]["rel"], room[3], 3)
