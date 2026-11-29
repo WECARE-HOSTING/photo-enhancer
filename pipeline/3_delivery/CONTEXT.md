@@ -1,134 +1,84 @@
-# 3 - completed — the archive
+# Delivery — `pipeline/3_delivery/`
 
-_Last updated: 2026-07-31_
+## Purpose
 
-**Input:** a `Job_NNNN/` approved at the watermark gate, `originais/` already
-assembled inside it
-**Process:** none. Nothing runs on a photograph here
-**Output:** a row in `index.md`, and a folder that still explains itself in five
-years
+Put an approved job on Google Drive whole, prove the copy identical, and only then delete the job from this disk; and,
+when a person asks, bring an archived job back.
 
-**There is no gate here.** Approving something already home approves nothing.
-The only real decision left is *this one is wrong, send it back*, and that is
-`archive.py --return`. This is the one numbered folder that does not stop and
-ask you anything.
+## Inputs
 
----
+This job:
+- `jobs/<job>/` at the delivery stage: `3_delivery/` holds every `_final.jpg`. `./pe approve` at watermark puts it there.
 
-## What an archived job holds
+Every job:
+- `DRIVE_REMOTE=pe-drive:` in `_config/.env` — the rclone remote whose root is the delivery folder on Drive (folder id
+  `1X2-jGl9W5tzfke68eVIv8imVMxPkQoU6`). Left empty, an approved job stays here, at delivery.
+- `rclone` on the PATH, with its `[pe-drive]` section in `~/.config/rclone/rclone.conf`, set up once by a person
+  (`OPERATOR.md` → "Once, on a new machine").
+- `pipeline/shared/drive.py` — every rclone call the upload, the restore and `./pe check` make; it refuses `move`,
+  `sync`, `link`, filter flags and `--size-only`.
+- `pe-drive:_legacy_v1/` holds the first version's data (jobs 1–28 and their deliveries) as it was archived; `./pe`
+  neither reads nor writes it, and job numbers continue from 29.
 
-```
-3 - completed/Job_0023/
-├── job.md                      the shoot, the label, every run, every gate
-├── gate.md                     every human decision, all three stages, oldest first
-├── marca.md                    one row per photo: ink, contrast, glow
-├── SALA_01_0001.jpg            the source, developed at 2400px
-├── SALA_01_0001_edit.jpg       what the API returned
-├── SALA_01_0001_final.jpg      with the mark — this is what a client gets
-├── SALA_01_0001_log.md         what was sent to fal and what came back
-└── originais/
-    ├── escolhidas/             the 63 that became work, 2400px
-    ├── nao-escolhidas/         the 244 that did not, 2400px
-    ├── originais.md            every delivered file, its size, and what it became
-    └── picks.txt ambientes.md selection.md profile.md fetch.md
-```
+## Commands
 
-`originais/` is why the camera originals can be deleted. It holds the **whole
-delivery**, not just the work, at the same resolution as the photographs that
-went through the pipeline — so a discarded frame can still be promoted to a
-deliverable later. Roughly 370 MB per job against 3.7 GB of raw.
+| Command | What it does | Cost | Who may start it | It worked when you see |
+|---|---|---|---|---|
+| `./pe approve <job>` at watermark | the approval, then the delivery below | free | HUMAN ONLY | `archived    Job_NNNN · N file(s) checked identical on the remote: <link>` |
+| `./pe upload <job>` | the delivery of a job that is at delivery; safe to repeat | free | anyone | `archived    Job_NNNN …` and `DONE upload Job_NNNN` |
+| `./pe restore <job>` | downloads an archived job from Drive, checks it, puts it back at watermark; the Drive copy stays | free | HUMAN ONLY | `restored    Job_NNNN · N file(s)` and `next: ./pe approve <job>` |
+| `./pe check` | audits that change nothing: the prompt, the vocabulary, every job against its stage, `jobs/index.md`, leftovers in `jobs/.incoming/` and `jobs/.trash/`, the remote | free | anyone | `all clear` |
 
-**Real copies, not hard links.** Links would have cost zero bytes and shown
-4.18 GB *apparent* per job, and any Finder drag or Dropbox sync of this folder
-would have silently materialised every one of them. Honest bytes are worth the
-disk.
+The delivery, in order: delete locally what is regenerated on demand (`0_selection/proxies/`, each stage's
+`review.html`, `Open.command` and `gate.txt`, `*.part`, `.DS_Store`, `__pycache__`); copy the job to
+`pe-drive:<job folder name>`; compare it twice — `rclone check`, and the remote's own checksum listing against checksums
+computed here; only when both agree on every file, write the job's archived row in `jobs/index.md` (with the Drive
+folder's link) and delete the job through `jobs/.trash/`. `./pe upload` and `./pe restore` take as long as the copy,
+so they run in the background (`CLAUDE.md`, rule 5).
 
-`originais.md` is written by `develop.py`, at the only moment one process knows
-both which source file became which name and which were left out. `archive.py`
-copies it in; nothing re-derives it.
+## Outputs
 
-## Running it
+- On Drive: `pe-drive:Job_NNNN_<slug>/` — the whole job: camera originals, source photos, edits, logs, finals,
+  `job.md`, `gate.md`.
+- In `jobs/index.md` the job's Stage becomes `archived` and Where the Drive link; `./pe status` keeps listing it.
+- The job folder is gone from this disk.
+- `./pe restore`: `jobs/Job_NNNN_<slug>/` again, the finals moved back to `2_watermark/`, a `## Restored` block in
+  `job.md`; then `./pe approve <job>` delivers it anew, after the person checks the page.
 
-```bash
-./_config/.venv/bin/python "3 - completed/archive.py" --check      # free, read-only
-./_config/.venv/bin/python "3 - completed/archive.py" --reindex
-./_config/.venv/bin/python "3 - completed/archive.py" --return --job Job_0023
-./_config/.venv/bin/python "3 - completed/archive.py" --purge-source "0 - selection/Cobertura"
-```
+## Human gate
 
-## `--check`, and the thing it exists for
+None of its own: the gate is **Approve and archive** on the watermark page (`pipeline/2_watermark/CONTEXT.md`).
+`./pe restore` is a person's decision: it un-finishes a job they called finished.
 
-A job's folder location **is** its status. Nothing else records it — there is no
-status field anywhere, deliberately, because a second record of where a job is
-can disagree with where it actually is.
+## If it fails
 
-The cost of that is real: dragging a `Job_NNNN/` folder in Finder silently
-rewrites the truth, and nothing notices. `--check` is what notices. It walks all
-three job folders and reports anything whose contents contradict where it sits —
-archived without `originais/`, in the watermark stage without an `_edit`, the
-same number in two places at once, in the folder but not in the index.
+A failed delivery never deletes anything but the regenerated files listed above. The job stays here, approved, at
+delivery, and the command prints `!! NOT DELIVERED` with one `!!` line per reason and `When that is fixed: ./pe upload
+<job>`. After `./pe approve` the command still ends `DONE approve`: the approval stands.
 
-It **skips the 22 jobs archived before this structure existed**. They have no
-`_final` and no `originais/`, and that is not wrong: the archive records what
-was true when it was written and is never brought up to date. Judging them by
-today's rules would bury a real problem under forty complaints about history.
+| What you see after `!!` | Cause | What to do |
+|---|---|---|
+| `DRIVE_REMOTE is not set` | no remote configured | tell the user to add `DRIVE_REMOTE=pe-drive:` to `_config/.env`; then `./pe upload <job>` |
+| `rclone is not installed` | rclone missing | tell the user: `brew install rclone`, then the setup in `OPERATOR.md` |
+| `could not list pe-drive:` with `token` or `oauth` in it | the Google login expired | tell the user to run `rclone config reconnect pe-drive:` in Terminal (a browser opens); then `./pe upload <job>` |
+| `rclone copy exited N`, `files differ`, `files are missing`, `not in the remote's own listing` | the copy is incomplete (network, Drive) | run `./pe upload <job>` once more; if the same reasons return, stop and report them |
+| `the remote already holds N folders named …` or `job number N is already on the remote as …` | that name or number is already on Drive | stop and report; a person resolves it on Drive |
+| `the remote has … free and the job takes …` | Drive is full | stop and report |
+| `the job changed while it was being uploaded` | something wrote into the job | `./pe upload <job>` again |
+| `is on the remote, checked identical` … `but the copy on this disk was not deleted` | the delete was refused after a good copy | run the command that line names (`./pe upload <job>` or `./pe check`) |
+| `./pe check`: `FAIL jobs/.trash/<job>.unconfirmed-…` | a delete interrupted before its last check | report it; a person compares it with Drive; never delete it |
+| `./pe check`: `FAIL jobs/.trash/<job>.verified-…` | confirmed on Drive, only the delete failed | report it; the next upload removes it |
+| `./pe check`: `FAIL jobs/.incoming/…` or `… .partial/ — an interrupted …` | an unfinished fetch, develop, approval or restore | report the line: it names the command that finishes it |
+| `./pe check`: `index.md has Job_NNNN at <stage> … and there is no such folder` | a job folder was moved or deleted by hand | report it; ask the user |
+| `./pe check`: `FAIL jobs/<name> — not a job folder, and not the index` | something `./pe fetch` did not create | report it; ask the user; never move or delete it |
+| `NOT RESTORED` or `error: Job_NNNN is not on the remote` | the download failed, or no such job on Drive | report the lines; `./pe restore <job>` resumes a partial download when the user asks |
+| `error: Job_NNNN is on this disk` (restore) | it is not archived | follow the `next:` line |
 
-## `index.md`
+## Do not
 
-One row per job. Not the source of truth — the folders are — so a row can go
-stale and nothing will notice; `--reindex` rebuilds the whole file from what is
-actually on disk.
-
-`add_to_index` compares the header before inserting. When the columns change,
-inserting a new row would put a 5-cell row under a 4-cell header and nothing
-would raise; the table would just quietly render wrong. So a header mismatch
-triggers a rebuild instead. The 22 legacy rows survive it, degraded to `—` where
-they have no answer.
-
-## Deleting the originals
-
-The rule used to be *no script ever deletes `source/`*. It is now:
-
-> **No script deletes `source/` on its own.**
-
-`--purge-source` is human-run and refuses unless a job from that shoot is
-already archived **with** its `originais/`. It prints exactly what it will
-delete and how much that frees, then asks you to type the shoot's name.
-
-What goes: `source/` (the camera files), `developed/` (already copied into the
-archive) and `_proxies/` (regenerated in about two minutes). What stays: the
-shoot's records, which are small and are the map back.
-
-**It cannot be undone, and it has one consequence worth saying out loud:** a
-discarded photograph can still be promoted to a deliverable afterwards, but from
-2400 px, never again from the raw. And if only one job ever came out of that
-shoot, a second one becomes impossible. That is the trade the resolution choice
-was made for — see `0 - selection/CONTEXT.md` → "Disk".
-
-## `--return`
-
-Moves the whole folder back to `2 - marca dagua/` and drops its index row.
-`originais/` travels with it and is kept, not rebuilt — the shoot it came from
-may not exist any more.
-
-There is no `--return` to `1 - edit/`. A job that needs the API again has a
-problem the watermark stage cannot see, and walking it back two stages by hand
-is rare enough to stay a hand operation.
-
-## Never
-
-- **Never run `--purge-source` on your own initiative.** It deletes
-  photographs.
-- **Never run `--return` on your own initiative.** It un-finishes a job the user
-  said was finished.
-- **Never open, compare or grade an archived result.** Same rule as everywhere
-  else: judging photographs is the user's, on their screen.
-
-## Non-jobs in here
-
-`Test/` — everything processed before the job structure existed (2026-07-25/26),
-moved here as-is from the old `output/` folder. Flat `{id}_enhanced.jpg` naming,
-no `job.md`, and its logs cite paths that no longer exist. Read-only history;
-the scripts ignore it because it does not match `Job_NNNN`, and `--reindex`
-mentions it in a footnote so the table does not read as a complete picture of
-the folder.
+- Never delete, move or rename a job folder, or anything in `jobs/.trash/` or `jobs/.incoming/`: the job folder holds the
+  camera originals, and only a verified upload removes it.
+- Never run `rclone` yourself against `pe-drive:`. The code never uses `move`, `sync`, `link` (it makes the folder
+  public), `--size-only` or a filter flag (a filter on the copy and not on the check deletes unverified files).
+- Never point `DRIVE_REMOTE` at a Google Drive for Desktop folder: a check against it proves only the copy on this Mac.
+- Never run `./pe restore` unless the user asks.

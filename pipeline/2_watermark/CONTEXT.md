@@ -1,167 +1,97 @@
-# 2 - marca dagua — the WeCare mark
+# Watermark — `pipeline/2_watermark/`
 
-_Last updated: 2026-08-03_
+## Purpose
 
-**Input:** a `Job_NNNN/` approved at the edit gate, every photo carrying its
-`_edit.jpg`
-**Process:** compose the WeCare mark into the top-left corner of each one,
-locally, choosing the ink per photo so it stays legible
-**Output:** `<name>_final.jpg` — **the deliverable** — plus one `marca.md` for
-the job, and a stop at `review-marca.html`
+Stamp the WeCare logo into the top-left corner of every approved edit, choosing for each photo the ink that stays
+legible over what is behind it. Local and free: nothing here calls an API.
 
-**Nothing here calls an API and nothing here costs money.** That single fact
-shapes the whole stage: being wrong is cheap, so the tuning loop is
-`--rebrand`, not a careful first attempt.
+## Inputs
 
----
+This job:
+- `jobs/<job>/1_edit/ROOM_NN_NNNN_edit.jpg` — the approved edits; never modified here;
+- `2_watermark/gate.txt` — the marks, written by the page.
 
-## Running it
+Every job:
+- `_config/logos/logo-dark.png` (black ink, for light backgrounds) and `_config/logos/logo-light.png` (white ink, for dark
+  ones): the stacked lockup, one ink each, transparent background.
+- The constants at the top of `pipeline/2_watermark/mark.py` (see "Tuning the mark").
 
-```bash
-./_config/.venv/bin/python "2 - marca dagua/batch.py"            # mark what needs it
-./_config/.venv/bin/python "2 - marca dagua/batch.py" --rebrand  # redo all — free
-./_config/.venv/bin/python "2 - marca dagua/batch.py" --rework   # redo what you marked
-./_config/.venv/bin/python "2 - marca dagua/batch.py" --approve  # -> 3 - completed/
+## Commands
 
-./_config/.venv/bin/python "2 - marca dagua/marca.py" "<some>_edit.jpg" --out /tmp
+| Command | What it does | Cost | Who may start it | It worked when you see |
+|---|---|---|---|---|
+| `./pe mark <job>` | marks every photo whose `_final` is missing, older than its `_edit`, or older than a logo file | free | anyone | `=== Job_NNNN: N marked · …` and `DONE mark Job_NNNN` |
+| `./pe mark <job> --rework` | re-marks the photos `gate.txt` marks, with any ink forced there | free | anyone | `rework      N photo(s), N file(s) deleted` … `DONE mark` |
+| `./pe mark <job> --rebrand` | re-marks every photo, choosing each ink afresh — an ink forced earlier is dropped | free | anyone | `DONE mark Job_NNNN` |
+| `./pe open <job>` | redraws the page from what is on disk | free | anyone | `DONE open Job_NNNN` |
+| `./pe approve <job>` | records the round, moves every `_final.jpg` into `3_delivery/`, then uploads the job to Drive and deletes it here once the copy is proven | free | HUMAN ONLY | `delivered   N photo(s)`, then `archived    Job_NNNN · N file(s) checked identical on the remote` |
+
+The approval's upload takes as long as the copy, so it runs in the background (`CLAUDE.md`, rule 5). The upload
+itself is the delivery stage: `pipeline/3_delivery/CONTEXT.md`.
+
+## Outputs
+
+- `2_watermark/ROOM_NN_NNNN_final.jpg` — the photo the client gets.
+- `2_watermark/watermark.md` — one row per photo: ink, contrast, glow, box, background. Nothing reads it back.
+- `review.html`, `Open.command`, `gate.txt`; a `## Run` block in `job.md` per run.
+- At approval: a round in `gate.md`, `3_delivery/` holding every `_final.jpg`, then the delivery.
+
+## Human gate
+
+The watermark page, `2_watermark/review.html`, asks one question: is the logo legible where it landed? It shows each
+photo's top-left corner at true pixels (Z switches between the whole photo and true pixels) on a black, grey or white
+mat (M; white is how the listing site shows it). The person marks a photo (X) and may force its ink: 1 automatic,
+2 dark, 3 light, 4 adds a glow.
+- **Re-mark N photos** (Re-mark marked photos while none is marked) writes `gate.txt` and runs
+  `./pe mark <job> --rework` (free).
+- **Re-mark all** runs `./pe mark <job> --rebrand` (free). **Save marks** only writes `gate.txt`.
+- **Approve and archive** ends the stage: it runs `./pe approve <job>`, which uploads the whole job to Google Drive,
+  verifies the copy file by file and deletes the local one, and closes the page. It is disabled while any photo is
+  marked or has no mark, and its console has no Cancel, by design.
+- Opened from disk: **Copy marks** → paste over `2_watermark/gate.txt`, then `./pe mark <job> --rework`;
+  **Copy approve command**.
+
+`gate.txt` here takes the same two forms as in the edit stage, plus options in the comment, applied to that run only:
 ```
-
-The last one is the tuning bench: one photo, anywhere on disk — including an
-archived one — written wherever you point it. `--variant claro|escuro` forces
-the ink so you can see both.
-
-Serial, not threaded. Stage 1 wants four photos in flight because it is waiting
-on a network; this is Pillow on the CPU, where threads buy nothing and only make
-the output interleave. Sixty photos take about twenty seconds.
-
-## When a photo gets re-marked
-
-Missing `_final`, a `_final` older than its `_edit`, or a `_final` older than the
-logo file itself. That last one matters: **drop a new PNG into `_config/logos/`
-and the next run re-marks the whole job**, without anyone having to remember to
-ask for it.
-
-## The gate
-
-`review-marca.html` asks one question the other two pages cannot: *is the mark
-legible where it landed?*
-
-The mark is 166×205 px on a 2048 px photo — under 1% of the frame. That does not
-survive a thumbnail, so the page's primary view is a **1:1 crop of the top-left
-corner** at native resolution. It is done with `object-fit:none` in CSS, not by
-writing crop files: 60 extra files per job would have cost 3.6 MB in every
-archive forever, and a `<stem>_crop.jpg` carries no result marker, so
-`photos_in()` would have read each one as a source photograph and **sent it to
-the paid API**.
-
-Each photo shows the measurement that chose its ink. Those numbers are measured
-fresh on every page write, never read out of `marca.md` — no script in this
-project reads a log to decide anything.
-
-Marking a photo sends it back; the radios force the ink. Press **Refazer as
-marcadas** and the page writes `gate.txt` and runs `--rework` for you; **Re-marcar
-todas** is `--rebrand`, and **Aprovar e arquivar** ends the review. Without a
-server, "Copiar marcações" and a paste into `gate.txt` do the same thing — both
-buttons call the same function, so the bytes are identical. Either way the marks
-travel through `gate.txt` the way stage 1's comments do:
-
+redo BATHROOM_01_0001   # the logo disappears against the ceiling  ink=light
 ```
-SALA_01_0001   # a marca preta sumiu no rodapé escuro    variant=claro
-```
-
-An override applies to that run. **It is not remembered anywhere**, and it does
-not need to be: the `_final.jpg` on disk already carries it. A file that stored
-the override would be a second source of truth able to disagree with the image.
+`ink=dark` or `ink=light` forces the ink; `glow=on` or `glow=off` forces the glow. Ink names the ink, not the background:
+dark ink goes on a light wall.
 
 ## Tuning the mark
 
-Every number is a constant at the top of `marca.py`. Change one, run
-`--rebrand`, look. There is no `MARCA.md` and there should not be: `PROMPT.md`
-exists because it is 2.7 KB of prose edited weekly, and this is six numbers.
+Only when the user asks: change a constant at the top of `pipeline/2_watermark/mark.py`, then `./pe mark <job> --rebrand`.
 
-| Constant | Now | What it does |
+| Constant | Now | What it sets |
 |---|---|---|
-| `LOGO_HEIGHT_PCT` | `0.10` | mark **height** over the photo's **long edge** — 205 px at 2048 |
-| `MARGIN_PCT` | `0.03` | inset from top and left — 61 px |
-| `OPACITY` | `0.85` | of the art |
-| `MIN_CONTRAST` | `4.0` | below this the glow comes on — unreachable with this art |
-| `BUSY_STD` | `0.18` | background spread that counts as busy |
-| `GLOW_RADIUS_PCT` / `GLOW_OPACITY` | `0.35` / `0.45` | halo size and strength |
-| `JPEG_QUALITY` / `JPEG_SUBSAMPLING` | `95` / `0` | 4:4:4 — the mark is the frame's one hard edge |
+| `LOGO_HEIGHT_PCT` | `0.10` | the logo's height as a share of the photo's long edge (205 px on 2048 px) |
+| `MARGIN_PCT` | `0.03` | the inset from the top and left edges |
+| `OPACITY` | `0.85` | the logo's opacity |
+| `MIN_CONTRAST` | `4.0` | below this contrast the glow comes on (pure black or white ink never falls below it) |
+| `BUSY_STD` | `0.18` | the background spread that counts as busy and turns the glow on; measured — re-measure when the size changes |
+| `GLOW_RADIUS_PCT`, `GLOW_OPACITY` | `0.35`, `0.45` | the glow's size and strength |
+| `JPEG_QUALITY`, `JPEG_SUBSAMPLING` | `95`, `0` | the `_final.jpg` encoding |
 
-**By height, and over the long edge.** The lockup is **stacked** — pin over
-`wecare. HOSTING`, taller than it is wide — so the constant that matters is its
-height; sizing a stacked mark by its width makes it tower over the room. And over
-the long edge, not the photo's own height, because by height a portrait photo
-would get a mark 33% bigger than a landscape one in the same gallery. It is
-205 px tall in both, since everything here is 2048 px on its long side.
+New logo art: replace `_config/logos/logo-dark.png` and `_config/logos/logo-light.png` under the same names; the next
+`./pe mark <job>` re-marks every photo, because each `_final` is then older than the logo.
 
-## How the ink is chosen
+## If it fails
 
-Measured on the exact rectangle the art will cover, weighted by the art's own
-alpha — only the pixels the strokes land on count, not the gaps between them.
+| What you see | Cause | What to do |
+|---|---|---|
+| `error: no logo at _config/logos/…` or `… is fully transparent` | a logo file is missing or empty | tell the user; restore the file (`git status _config/logos/`) |
+| `error: N photo(s) of Job_NNNN have no mark` (approve) | a `_final` is missing | `./pe mark <job>` (free), then the person approves |
+| `error: gate.txt still marks N photo(s) to redo` (approve) | marks are pending | `./pe mark <job> --rework` (free), or the user deletes those lines |
+| `error: gate.txt marks no photo to redo.` | `--rework` with nothing marked | nothing to do; tell the user |
+| `error: gate.txt has N line(s) that are neither form` | a line is neither `redo NAME # …` nor `note NAME # …`; it stops `mark`, `approve` and `open` | show the user the line, ask what they meant, rewrite it, run again |
+| `FAILED      <photo>: …` after the summary | one photo could not be marked (a truncated JPEG, too small) | report it; the other photos are marked |
+| `error: Job_NNNN is at <stage>, not watermark` | wrong stage | follow the `next:` line |
+| `!! NOT DELIVERED` after `DONE approve` | the approval stands, the upload failed | `pipeline/3_delivery/CONTEXT.md` → "If it fails" |
 
-1. Alpha-weighted WCAG relative luminance of that patch → `L`.
-2. Contrast against each ink; the higher wins.
-3. If even the winner is under `MIN_CONTRAST`, or the patch is busier than
-   `BUSY_STD`, a soft glow goes underneath: the art's own alpha, gaussian
-   blurred, in the opposite tone. **A halo that follows the letterforms — never
-   a box or a band**, which would wreck the photograph.
+## Do not
 
-Measured over 278 real photographs (the whole archive plus Job_0023) at this mark
-size: **75% preta · 25% branca · glow on 21% · worst contrast 4.61:1 · median
-9.34:1.**
-
-**Step 2 can no longer fail, and that is a property of the art.** Pure black and
-pure white sit at the two ends of the luminance scale, so the worst background
-imaginable is the one where they tie — and even there the winner is 4.58:1.
-`MIN_CONTRAST = 4.0` is therefore unreachable: with this art the glow is decided
-by `BUSY_STD` alone. The constant stays because it is the floor a future
-non-extreme colourway would need, and it is the number the page prints.
-
-`BUSY_STD` was measured, not guessed, and it moves with the size: at `0.08` the
-glow fires on 13% of photographs, at `0.10` on 21%, at `0.14` on 28% — a bigger
-mark samples a bigger patch. **Re-measure when you change the size**; running
-`marca.py` over `3 - completed/` costs nothing.
-
-The one case no threshold catches is a mark that **straddles an edge** — half on a
-dark headboard, half on a light ceiling reads as a low spread over a mid
-luminance, and one half of the lockup goes quiet. That is what `glow=on` at the
-gate is for.
-
-## The art
-
-`_config/logos/logo preto.png` and `_config/logos/logo branco.png` — the stacked
-lockup, pin over `wecare. HOSTING`, 1301×1606 with one ink and nothing else in it.
-
-| | |
-|---|---|
-| **`claro` and `escuro` name the ink, not the background** | Black `#000000` goes on a **light** wall; white `#FFFFFF` goes on a **dark** room. Reading these backwards is the obvious mistake |
-| One ink, no third colour | The previous art was navy and cream, both carrying a mid-tone gold `#B79152` that lost force in warm light — the fragile part every threshold was built around. A single pure ink has no such part, which is why the contrast floor stopped mattering. **Do not put a third colour back into the PNGs without re-measuring** |
-| The two exports do not crop alike | The white one carries 29 px more above the pin, so the aspects differ by 1.8%. `geometry()` runs **per art**, not once for the pair — deriving the width from the black one and painting the white one into it stretched it by that much. Same height, same corner, a couple of pixels narrower |
-| One mask measures both | The patch is read through the black art's alpha whichever ink wins. Their coverage differs by 0.5%, far under anything the decision turns on, and measuring twice would only let two answers disagree about one patch |
-| The PNGs carry transparent padding | 342 px left, 79 top, on a 2000×2000 canvas. `Logo` crops to the alpha bbox first — sizing by the canvas would render a third of the asked-for art and put the margin somewhere other than where the constant says |
-
-**Replacing the art:** same two filenames, transparent PNG, at least 600 px on its
-long side. The next run re-marks everything by mtime.
-
-## Why the mark is composed here and not asked of the model
-
-`PROMPT.md` forbids adding anything to a room, and — separately — **naming a
-watermark in a prompt trips fal's content policy**: the request is rejected
-before it reaches the model, so no charge and no image. `1 - edit/CONTEXT.md`
-records the measurement. Local compositing is the only route compatible with the
-stage contract, and `PROMPT.md` must never learn that this stage exists.
-
-## Not grading
-
-This stage reads pixels — luminance, contrast, spread. That is **measurement**,
-and it is how the ink gets chosen. The project's rule that nothing opens a
-result to judge it is about *who decides whether a photograph is good*, and that
-is still only ever the person at the gate page.
-
-## Next stage
-
-`3 - completed/` — see its `CONTEXT.md`. `--approve` assembles `originais/`
-before it moves the folder, because once the job is archived the process that
-knew which shoot it came from has exited.
+- Never ask a prompt for a watermark: the logo is composited here because naming one makes fal.ai reject the request.
+- Never put a third colour into the logo files without re-measuring `BUSY_STD` and the contrast on real photos.
+- Never make this stage run photos in parallel: it is single-threaded on purpose (CPU work, readable output).
+- Never decide anything from `watermark.md`; the page measures the photos afresh.
+- Never approve on your own: at this stage approving also uploads the job and deletes it from this disk.
