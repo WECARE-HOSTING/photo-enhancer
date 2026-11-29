@@ -910,7 +910,18 @@ class RoomGroup:
         return self.slots > 1
 
 
-def labels_distinguish(scenes: "list[Scene]") -> "set[tuple]":
+def by_hand(s: "Scene", prior: "dict | None") -> bool:
+    """True when a person settled this photograph's room: its row in `rooms.md`
+    says `manual`, or this run already honoured a hand edit on it."""
+    if s.ambiente_source == "manual":
+        return True
+    row = next((prior[k] for k in (rooms.fold_name(f.path.name) for f in s.frames)
+                if k in prior), None) if prior else None
+    return bool(row) and row.source == "manual"
+
+
+def labels_distinguish(scenes: "list[Scene]",
+                       prior: "dict | None" = None) -> "set[tuple]":
     """Which `(area, ambiente)` pairs the photographer's own labels divide into rooms.
 
     Two bedrooms filed into `2_Quarto_1/` and `3_Quarto_2/` are distinguished; a
@@ -924,6 +935,12 @@ def labels_distinguish(scenes: "list[Scene]") -> "set[tuple]":
     difference put it in a `VARANDA_02` of its own, though every picture shows the
     same hammock against the same brick parapet.
 
+    **Nor is the label of a photograph a person filed by hand.** Moved on the sheet
+    from the living room to the kitchen, `2_Sala Cobertura_13.JPG` still says
+    `Sala Cobertura` — where the photographer stood, not a second kitchen. Counted,
+    it divided the kitchen in two: the moved photograph became `COZINHA_01` on its
+    own and the real kitchen `COZINHA_02`.
+
     Computed from the labels alone, so it answers the same on every run. An earlier
     version derived this from whether the split pass had spoken, and that pass is
     skipped once the catalogue is settled — so a second run of an unchanged
@@ -931,7 +948,7 @@ def labels_distinguish(scenes: "list[Scene]") -> "set[tuple]":
     """
     seen: "dict[tuple, set]" = defaultdict(set)
     for s in scenes:
-        if s.room:
+        if s.room and not by_hand(s, prior):
             seen[(s.area or "", s.ambiente or "")].add((s.room_order, s.room))
     return {key for key, labels in seen.items() if len(labels) > 1}
 
@@ -1021,10 +1038,14 @@ def group_rooms(scenes: "list[Scene]", rules: Rules,
     # Where it does not, leaving it in splits on a difference that is about
     # filenames rather than about rooms, and `sala_hint` above — your catalogue,
     # then the split pass — is left with nothing to decide.
-    divides = labels_distinguish(scenes)
+    divides = labels_distinguish(scenes, prior)
 
     buckets: "dict[tuple, list[Scene]]" = defaultdict(list)
+    filed: "list[Scene]" = []
     for s in scenes:
+        if by_hand(s, prior):
+            filed.append(s)
+            continue
         if (s.area or "", s.ambiente or "") in divides:
             room_key = (s.room_order if s.room_order is not None else 99,
                         s.room or "unlabelled")
@@ -1036,6 +1057,24 @@ def group_rooms(scenes: "list[Scene]", rules: Rules,
                  room_key[1],
                  s.ambiente or "",
                  sala_hint(s))].append(s)
+
+    # A photograph a person filed by hand joins the room its number names — the
+    # Nth room of its ambiente, counted the way `number_rooms` will count them —
+    # whatever its label or its folder says. Only a number past the rooms the
+    # delivery makes on its own opens a new one, after all of those in its area
+    # (no walkthrough number comes near 10**6), and equal numbers open it
+    # together. The rooms are counted before any of these joins, so the order
+    # they are read in decides nothing.
+    made: "dict[str, list[tuple]]" = defaultdict(list)
+    for key in sorted(buckets):
+        made[key[4]].append(key)
+    for s in filed:
+        n, there = sala_hint(s), made.get(s.ambiente or "", [])
+        if 1 <= n <= len(there):
+            buckets[there[n - 1]].append(s)
+        else:
+            buckets[(s.area_order if s.area_order is not None else 99, s.area or "",
+                     10 ** 6, "", s.ambiente or "", n)].append(s)
 
     out = []
     for (_, area, _, room, ambiente, _), group in sorted(buckets.items()):
@@ -2509,7 +2548,7 @@ def split_ambientes(scenes: "list[Scene]", vocab: "rooms.Vocabulary",
     # labels say nothing is the model's to divide — which is exactly the delivery
     # where nothing else can. Same test `group_rooms` uses to decide whether the
     # label belongs in its key, so the two cannot disagree about who is deciding.
-    divides = labels_distinguish(scenes)
+    divides = labels_distinguish(scenes, prior)
 
     todo = {}
     for key, group in by_ambiente.items():

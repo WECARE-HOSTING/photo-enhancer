@@ -57,8 +57,8 @@ behind the mark in `6_Banheiro_3` are busy enough to turn the glow on.
    the job is at and the command that applies.
 3. `select`: classified and ranked through the fake vision.
 4. `select --free` after `rooms.md` is edited the way the sheet's 'Salvar e
-   re-cortar' writes it — one photo moved to another room, one sent to a second
-   room of the same kind.
+   re-cortar' writes it — one unlabelled photo and one labelled photo moved into
+   rooms that exist, one sent to a second room of the same kind.
 5. `picks.txt` exactly as the sheet writes it, one line carrying a note; a full
    `select` reads it back and it outranks the ranking pass.
 6. `develop` with a pick that cannot be read: nothing built, no `.partial` left.
@@ -188,6 +188,7 @@ SLUG = {"Sala Cobertura": "SALA", "Cozinha": "COZINHA", "Suíte 1": "SUITE",
 # What the person does on the pages.
 MOVE_TO_ROOM = ("IMG_4821.JPG", "SALA_01")          # 'the model got this one wrong'
 MOVE_TO_NEW = ("5_Quarto_4.JPG", "QUARTO")          # '+ novo QUARTO'
+MOVE_LABELLED = ("2_Sala Cobertura_13.JPG", "COZINHA_01")   # a labelled photo, to a room that exists
 PICK_NOTE = "luz da janela, a melhor das cinco"
 PICKS = ["2_Sala Cobertura_11.JPG", "IMG_4821.JPG", "3_Cozinha_2.JPG",
          "4_Suíte 1_1.JPG", "5_Quarto_1.JPG", "5_Quarto_4.JPG",
@@ -833,9 +834,10 @@ def step_select_free(t: Test) -> None:
     move(MOVE_TO_ROOM[0], MOVE_TO_ROOM[1])
     new = move(MOVE_TO_NEW[0], "new:" + MOVE_TO_NEW[1])
     check(new == f"{MOVE_TO_NEW[1]}_02", f"'+ novo {MOVE_TO_NEW[1]}' would make {new}")
+    move(MOVE_LABELLED[0], MOVE_LABELLED[1])
     want = {f: room for g, room in zip(groups, rooms) for f in g}
     text, changed = catalog_text(sheet.payload["catalog"], want)
-    check(changed == 2, f"the page would rewrite {changed} row(s), not 2")
+    check(changed == 3, f"the page would rewrite {changed} row(s), not 3")
     write_like_server(t.sel / "rooms.md", text)
 
     p = t.pe("select", N, "--free", "--no-serve")
@@ -851,14 +853,23 @@ def step_select_free(t: Test) -> None:
           == ("QUARTO", "QUARTO", "02", "manual"), f"the split photo reads {q}")
     check(all(cat[f"5_Quarto_{i}.JPG"]["sala"] == "01" for i in (1, 2, 3)),
           "the rest of the bedroom left QUARTO_01")
+    # A photograph you move joins the room you name, whatever its file says: its
+    # label is the photographer's word for where it was taken, not a second room.
+    moved = cat[MOVE_LABELLED[0]]
+    check((moved["ambiente"], moved["visto"], moved["sala"], moved["source"])
+          == ("COZINHA", "SALA", "01", "manual"), f"the moved labelled photo reads {moved}")
+    check(all(cat[f"3_Cozinha_{i}.JPG"]["sala"] == "01" for i in range(1, 5)),
+          "moving a labelled photo into the kitchen renumbered the kitchen")
     check("> **Not verified.**" in (t.sel / "rooms.md").read_text(encoding="utf-8"),
           "a --free catalogue does not say it is unverified")
     sheet = Sheet(t.sel / "review.html")
     by = {b["pick"]: b for b in sheet.boxes}
     check("QUARTO_02" in sheet.rooms and f"{t.state['standin']}_01" not in sheet.rooms,
           f"the sheet's rooms are {sorted(sheet.rooms)}")
-    check(by[MOVE_TO_ROOM[0]]["room"] == "SALA_01" and by[MOVE_TO_NEW[0]]["room"] == "QUARTO_02",
-          "the two corrected photos are not under their new rooms")
+    check(by[MOVE_TO_ROOM[0]]["room"] == "SALA_01" and by[MOVE_TO_NEW[0]]["room"] == "QUARTO_02"
+          and by[MOVE_LABELLED[0]]["room"] == "COZINHA_01",
+          "the three corrected photos are not under their new rooms")
+    check("COZINHA_02" not in sheet.rooms, "the moved labelled photo made a COZINHA_02 of its own")
     check(not sheet.ticked(), "the free re-run ticked something")
     check(next_line(p) == f"./pe open {N}", f"select --free's next is {next_line(p)!r}")
 
@@ -889,8 +900,9 @@ def step_picks(t: Test) -> None:
     check(chosen - vision, "the file picked nothing the ranking pass did not — nothing shows the yeses win")
     check(path.read_bytes() == before, "select rewrote picks.txt")
     cat = catalog(t.sel)
-    check((cat[MOVE_TO_ROOM[0]]["ambiente"], cat[MOVE_TO_ROOM[0]]["sala"]) == ("SALA", "01")
-          and (cat[MOVE_TO_NEW[0]]["ambiente"], cat[MOVE_TO_NEW[0]]["sala"]) == ("QUARTO", "02"),
+    check(all((cat[f]["ambiente"], cat[f]["sala"]) == (room[:-3], room[-2:]) for f, room in
+              (MOVE_TO_ROOM, (MOVE_TO_NEW[0], "QUARTO_02"), MOVE_LABELLED))
+          and all(cat[f"3_Cozinha_{i}.JPG"]["sala"] == "01" for i in range(1, 5)),
           "checking the rooms again undid a correction")
     check(next_line(p) == f"./pe develop {N}", f"with picks, select's next is {next_line(p)!r}")
     t.state["order"] = [l.split("   # ")[0] for l in text.splitlines() if not l.startswith("#")]
@@ -1251,7 +1263,7 @@ STEPS = (
      step_fetch, None),
     ("2 at selection: edit, mark and approve refused, status names select", step_refusals_at_selection, None),
     ("3 select: classified and ranked through the fake vision", step_select, None),
-    ("4 select --free: a photo moved, a second QUARTO, as the sheet writes it",
+    ("4 select --free: two photos moved into rooms that exist, a second QUARTO, as the sheet writes it",
      step_select_free, None),
     ("5 picks.txt as the sheet writes it, read back over a fresh ranking pass", step_picks, "cull"),
     ("6 develop with an unreadable pick: nothing built, no .partial, still at selection",
