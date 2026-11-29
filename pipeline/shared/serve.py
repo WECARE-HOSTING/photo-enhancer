@@ -354,41 +354,51 @@ def _handler_for(session: Session):
 
         # ---- plumbing
 
-        def _send(self, code: int, body: bytes, ctype: str) -> None:
+        def _send(self, code: int, body: bytes, ctype: str,
+                  close: bool = False) -> None:
             self.send_response(code)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
+            if close:
+                # Also tells the handler to drop the connection after this answer.
+                self.send_header("Connection", "close")
             self.end_headers()
             try:
                 self.wfile.write(body)
             except (BrokenPipeError, ConnectionResetError):
                 pass
 
-        def _json(self, code: int, obj: dict) -> None:
+        def _json(self, code: int, obj: dict, close: bool = False) -> None:
             self._send(code, json.dumps(obj, ensure_ascii=False).encode("utf-8"),
-                       "application/json; charset=utf-8")
+                       "application/json; charset=utf-8", close)
 
         def _text(self, code: int, text: str) -> None:
             self._send(code, text.encode("utf-8"), "text/plain; charset=utf-8")
 
         def _authorised(self) -> "dict | None":
             """Token, origin and generation. Returns the parsed body, or None
-            after having already answered with why not."""
+            after having already answered with why not.
+
+            A refusal before the body is read closes the connection with it. The
+            browser keeps connections alive and shares them between tabs, and a
+            body left unread would be parsed as the next request on that
+            connection — a tab opened without the token used to turn the next
+            click in any other tab into a bare 400."""
             if self.headers.get("X-Gate-Token") != session.token:
                 self._json(403, {"error": "invalid token — open the URL the "
-                                          "terminal printed, not an old one"})
+                                          "terminal printed, not an old one"}, close=True)
                 return None
             origin = self.headers.get("Origin")
             if origin and origin != f"http://{HOST}:{self.server.server_address[1]}":
-                self._json(403, {"error": "unexpected origin"})
+                self._json(403, {"error": "unexpected origin"}, close=True)
                 return None
             try:
                 length = int(self.headers.get("Content-Length") or 0)
             except ValueError:
                 length = -1
             if not 0 <= length <= MAX_BODY:
-                self._json(413, {"error": "body too large"})
+                self._json(413, {"error": "body too large"}, close=True)
                 return None
             try:
                 body = json.loads(self.rfile.read(length) or b"{}")
@@ -496,7 +506,7 @@ def _handler_for(session: Session):
         def do_POST(self):              # noqa: N802
             path = self.path.split("?", 1)[0]
             if not path.startswith(API):
-                return self._json(404, {"error": "not found"})
+                return self._json(404, {"error": "not found"}, close=True)
             body = self._authorised()
             if body is None:
                 return
