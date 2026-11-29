@@ -42,9 +42,9 @@ grep -rn "<name>" pipeline CLAUDE.md OPERATOR.md _config/.env.example
 
 | If you change | Also change | Verify with |
 |---|---|---|
-| the `\| Uploaded source \|` row of `_log.md` | `enhance.SOURCE_URL_LABEL` and `retouch.SOURCE_URL_RE` together; if they disagree every retouch silently uploads the original again | `./pe selftest` (step 10 prints `reused from the log`) |
+| the `\| Uploaded source \|` row of `_log.md` | `enhance.SOURCE_URL_LABEL` and `retouch.SOURCE_URL_RE` together; if they disagree every retouch silently uploads the source photo again | `./pe selftest` (step 10 prints `reused from the log`) |
 | a retouch block's heading or row labels | `retouch.HEADING`, `retouch.ROW_INSTRUCTION` and the other `ROW_` names, `retouch.history()` — the edit page draws the requests from them | `./pe selftest` |
-| the order of the retouch images (the edit first, the original second) | never swap it: `RETOUCH_PROMPT.md` calls them image 1 and image 2 | `./pe selftest` |
+| the order of the retouch images (the edit first, the source photo second) | never swap it: `RETOUCH_PROMPT.md` calls them image 1 and image 2 | `./pe selftest` |
 | a prompt's marker line | `enhance.PROMPT_END_MARKER` or `retouch.PROMPT_END_MARKER`; the two differ on purpose and match only at the start of a line | `enhance.py --check`, `./pe selftest` |
 | what `--rework` does to the replaced edit | it shelves it (`jobs.shelve_result()`) and never deletes it or the `_log.md`; `./pe approve` deletes the shelved ones (`jobs.drop_shelved()`) | `./pe selftest` (steps 10, 11) |
 | a constant in `pipeline/shared/fal.py` | it applies to the edit, the retouch and the selection model calls alike | one paid photo, with the user |
@@ -95,6 +95,6 @@ grep -rn "<name>" pipeline CLAUDE.md OPERATOR.md _config/.env.example
 
 | If you change | Also change | Verify with |
 |---|---|---|
-| code that reads a log | no script decides anything from a log, except `gate.md` (rounds, repeats, the page) and `_log.md` (the original's URL, the retouch history) | — |
+| code that reads a log | no script decides anything from a log, except `gate.md` (rounds, repeats, the page) and `_log.md` (the source photo's URL, the retouch history) | — |
 | `_config/requirements.txt` | rebuild the venv: `./_config/.venv/bin/pip install -r _config/requirements.txt` | `./pe selftest` |
 | a doc that names a path, flag, file or function | it must exist | `./pe -h`, `./pe <verb> -h`, `ls` |

@@ -15,7 +15,7 @@ fewer than 100 characters above its marker. Change either prompt only after the 
 | The person reports | Change |
 |---|---|
 | one photo is wrong | no prompt: a retouch sentence (`pipeline/1_edit/CONTEXT.md` → "Human gate") |
-| the same thing wrong on many photos, or a photo sent back a second time | `ENHANCE_PROMPT.md`, by "Same failure twice" |
+| the same thing wrong on many photos, or a photo marked `redo` a second time | `ENHANCE_PROMPT.md`, by "Same failure twice" |
 | retouches confuse the two images, or undo the edit | `RETOUCH_PROMPT.md`; keep it short — every sentence there competes with the person's |
 
 ## Same failure twice

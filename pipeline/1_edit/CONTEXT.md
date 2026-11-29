@@ -40,16 +40,16 @@ already has an `_edit.jpg` is skipped, so `./pe edit <job>` after a partial fail
 In `1_edit/`, beside each source photo:
 - `ROOM_NN_NNNN_edit.jpg` — the current edit, about 2048 px on the long edge.
 - `ROOM_NN_NNNN_log.md` — what was sent and what came back: model, prompt fingerprint `#xxxxxxxx` and full text,
-  the uploaded original's URL (`| Uploaded source |`); each retouch appends a `## Retouch N` block.
+  the fal.ai URL of the uploaded source photo (`| Uploaded source |`); each retouch appends a `## Retouch N` block.
 - `ROOM_NN_NNNN_edit_rN.jpg` — the edits a retouch replaced, kept to go back to; `./pe approve` deletes them.
 - `review.html`, `Open.command`, and `gate.txt` (created with instructions in it).
 - A `## Run` block in `job.md` per run; at approval, a round in `gate.md` and the new `2_watermark/`.
 
 ## Human gate
 
-The edit page, `1_edit/review.html`: each photo before and after. The person flips in place between A (the source),
-B (the current edit) and C (the edit a retouch replaced) — side by side hides a 3° lean or an invented chair — and for a
-wrong photo presses X and writes what to change. That sentence is the whole retouch prompt; it may ask for what
+The edit page, `1_edit/review.html`: each photo before and after. The person flips in place between A (the source
+photo, labelled Original), B (the current edit) and C (the edit a retouch replaced) — side by side hides a 3° lean or
+an invented chair — and for a wrong photo presses X and writes what to change. That sentence is the whole retouch prompt; it may ask for what
 `ENHANCE_PROMPT.md` forbids. A retouched photo shows the three panes and every sentence asked of it. A photo with no
 `_edit` shows an empty pane, cannot be marked, and the page names `./pe edit <job>`, which retries it.
 - **Redo N photos** (Redo marked photos while none is marked) writes `gate.txt` and runs `./pe edit <job> --rework`,
@@ -75,14 +75,14 @@ when they confirm. If the job is past edit, tell the user: going back a stage is
 
 ### The retouch
 
-- It sends two images: image 1 is the current `_edit.jpg` — the one the person judged — and image 2 the original,
-  reference only. The original's fal.ai URL is read from the `_log.md` and re-used; the photo is uploaded again only if
-  that URL no longer answers. Then `RETOUCH_PROMPT.md`'s frame plus the sentence. `ENHANCE_PROMPT.md` is not sent.
+- It sends two images: image 1 is the current `_edit.jpg` — the one the person judged — and image 2 the source photo,
+  reference only. The source photo's fal.ai URL is read from the `_log.md` and re-used; the photo is uploaded again only
+  if that URL no longer answers. Then `RETOUCH_PROMPT.md`'s frame plus the sentence. `ENHANCE_PROMPT.md` is not sent.
 - It keeps the edit's size and proportion and asks for one image, so it cannot widen the frame.
 - It shelves the edit it replaces as `_edit_r1.jpg`, `_edit_r2.jpg` … and deletes nothing: the `_edit.jpg` is its input
-  and the `_log.md` holds the original's URL. The person can undo a retouch by renaming a shelved file back, with no
+  and the `_log.md` holds the source photo's URL. The person can undo a retouch by renaming a shelved file back, with no
   paid run; you never rename it.
-- A photo sent back a second time prints `note … had already come back before`: the cause is `ENHANCE_PROMPT.md`;
+- A photo marked `redo` a second time prints `note … had already come back before`: the cause is `ENHANCE_PROMPT.md`;
   follow `PROMPT_GUIDE.md` → "Same failure twice".
 
 ## If it fails
@@ -105,7 +105,7 @@ when they confirm. If the job is past edit, tell the user: going back a stage is
 ## Do not
 
 - Never start `./pe edit` in any form unless the user asked for that step on that job: every photo is billed.
-- Never swap the retouch images: the edit first, the original second — `RETOUCH_PROMPT.md` calls them image 1 and image 2.
+- Never swap the retouch images: the edit first, the source photo second — `RETOUCH_PROMPT.md` calls them image 1 and image 2.
 - Never delete an `_edit.jpg`, an `_edit_rN.jpg` or a `_log.md` by hand.
 - Never use `--redo` to fix one photo: it edits every photo again.
 - Never mention a watermark in a prompt or a retouch sentence: fal.ai rejects the request.
