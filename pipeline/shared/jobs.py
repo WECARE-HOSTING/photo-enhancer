@@ -608,7 +608,7 @@ def photos_in(job: Path) -> "list[Path]":
 
 
 def strip_result(stem: str) -> str:
-    """`SALA_01_0001_edit` -> `SALA_01_0001`. Unchanged if it is not a result."""
+    """`LIVING_01_0001_edit` -> `LIVING_01_0001`. Unchanged if it is not a result."""
     for m in RESULT_MARKERS:
         if m in stem:
             return stem.split(m)[0]
@@ -715,7 +715,7 @@ def drop_shelved(job: Path) -> int:
     ever open. What happened is still in `gate.md` and in each `_log.md`.
 
     Matched by regex rather than by glob so that a hand-named file like
-    `SALA_01_0001_edit_red.jpg` is never swept up by a `*_edit_r*.jpg` pattern.
+    `LIVING_01_0001_edit_red.jpg` is never swept up by a `*_edit_r*.jpg` pattern.
     """
     removed = 0
     for p in sorted(job.glob("*_edit_r*.jpg")):

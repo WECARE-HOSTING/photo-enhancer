@@ -58,7 +58,7 @@ CROP_PAD = 2
 def parts(stem: str) -> "tuple[str, str]":
     got = rooms.parse_name(stem)
     if not got:
-        return "SEM_AMBIENTE", "—"
+        return "NO_ROOM", "—"
     amb, sala, _ = got
     return amb, f"{amb}_{sala:02d}"
 

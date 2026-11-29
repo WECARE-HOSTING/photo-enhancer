@@ -2,12 +2,12 @@
 """Phase 3 — one photo, one sentence the human wrote, no rules attached.
 
     ./_config/.venv/bin/python "pipeline/1_edit/retouch.py" \\
-        "jobs/Job_0029_Casa/1_edit/SALA_01_0001.jpg" "põe a pessoa da janela de volta"
+        "jobs/Job_0029_Casa/1_edit/LIVING_01_0001.jpg" "põe a pessoa da janela de volta"
 
 Normally driven by `pipeline/1_edit/batch.py --rework`, which reads the sentences out of
 `gate.txt`. The CLI above exists for trying one by hand.
 
-**It edits the result, not the source.** The human judged `SALA_01_0001_edit.jpg`
+**It edits the result, not the source.** The human judged `LIVING_01_0001_edit.jpg`
 and wrote about *that* image, so that is image 1 — the photograph being edited. The
 original goes along as image 2, reference only, for recovering how a detail really
 looked. Editing the source instead would throw away everything phase 1 got right
@@ -106,7 +106,7 @@ class Round:
     n: int
     when: str                 # ISO stamp from the heading, or ""
     instruction: str          # the sentence the human wrote — the whole prompt
-    previous: str = ""        # "SALA_01_0001_edit_r1.jpg": the edit this replaced
+    previous: str = ""        # "LIVING_01_0001_edit_r1.jpg": the edit this replaced
     result: str = ""          # the file it wrote, normally "<stem>_edit.jpg"
     model: str = ""
 
@@ -363,7 +363,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("photo", help="the SOURCE photo, e.g. "
-                                  "'jobs/Job_0029_Casa/1_edit/SALA_01_0001.jpg'")
+                                  "'jobs/Job_0029_Casa/1_edit/LIVING_01_0001.jpg'")
     ap.add_argument("instruction", help="what to change, in your own words")
     ap.add_argument("--model", default=DEFAULT_MODEL)
     args = ap.parse_args()

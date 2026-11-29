@@ -4,7 +4,7 @@ _Last updated: 2026-08-02_
 
 The canonical vocabulary for room names. Every photo that leaves
 `0 - selection/` is named after one of the slugs in the table below —
-`QUARTO_02_0001.jpg` — and keeps that name through `1 - edit/`,
+`BEDROOM_02_0001.jpg` — and keeps that name through `1 - edit/`,
 `2 - marca dagua/` and `3 - completed/`. Nothing renames it again.
 
 Read fresh on every run of `0 - selection/cull.py`, the way `RULES.md` is, so an
@@ -18,58 +18,59 @@ is fixed for every property after it.
 
 ## The vocabulary
 
-The `Ambiente` column is the slug that becomes the filename: **UPPERCASE, A-Z and
+The `Room` column is the slug that becomes the filename: **UPPERCASE, A-Z and
 `_` only, no accents, no digits.** Digits are what tell the name apart from the
 numbers that follow it, so a slug must never contain one.
 
-The `Categoria` column is one of the twelve categories `RULES.md` already
+The `Category` column is one of the twelve categories `RULES.md` already
 defines, and it is the *only* thing the quota reads. Slots and expansion priority
 stay `RULES.md`'s decision — this file decides what a room is *called*, not how
 many photos it gets.
 
-`Sinônimos` is what the photographer might write. Matched case- and
+`Synonyms` is what the photographer might write — in Portuguese, the way they
+write it, plus the English words that collide with nothing. Matched case- and
 accent-insensitively, and **by where the word appears in the label, not by how
 long it is** — the same rule `RULES.md` uses, for the same reason: room names put
 the noun first and the qualifier after, so `Sala Cobertura` is a living room *in*
-the penthouse (`SALA`), not a roof terrace.
+the penthouse (`LIVING`), not a roof terrace.
 
-| Ambiente | Categoria | Sinônimos |
+| Room | Category | Synonyms |
 |---|---|---|
-| FACHADA | hero_outdoor | fachada, frente, frontal, entrada externa, exterior, prédio, predio |
-| VISTA | hero_outdoor | vista, panorâmica, panoramica, paisagem, skyline, mirante |
-| PISCINA | hero_outdoor | piscina, deck, solário, solario, borda infinita |
-| TERRACO | hero_outdoor | terraço, terraco, cobertura, rooftop, laje |
-| JARDIM | hero_outdoor | jardim, quintal, gramado, pátio, patio, horta |
-| CHURRASQUEIRA | hero_outdoor | churrasqueira, gourmet externo, espaço gourmet, espaco gourmet, varanda gourmet |
-| SALA | social | sala, living, estar, sala de tv, home theater, tv, convivência, convivencia |
-| JANTAR | social | jantar, sala de jantar, copa, mesa de jantar |
-| COZINHA | kitchen | cozinha, gourmet, cozinha americana, cooktop |
+| FACADE | hero_outdoor | fachada, frente, frontal, entrada externa, exterior, prédio, predio, facade |
+| VIEW | hero_outdoor | vista, panorâmica, panoramica, paisagem, skyline, mirante, view |
+| POOL | hero_outdoor | piscina, deck, solário, solario, borda infinita, pool, swimming pool |
+| TERRACE | hero_outdoor | terraço, terraco, cobertura, rooftop, laje, terrace |
+| GARDEN | hero_outdoor | jardim, quintal, gramado, pátio, patio, horta, garden, backyard |
+| BARBECUE | hero_outdoor | churrasqueira, gourmet externo, espaço gourmet, espaco gourmet, varanda gourmet, barbecue, bbq |
+| LIVING | social | sala, living, estar, sala de tv, home theater, tv, convivência, convivencia, living room, lounge |
+| DINING | social | jantar, sala de jantar, copa, mesa de jantar, dining, dining room |
+| KITCHEN | kitchen | cozinha, gourmet, cozinha americana, cooktop, kitchen |
 | SUITE | master | suíte master, suite master, suíte principal, suite principal, suíte 1, suite 1, master |
-| QUARTO | bedroom | quarto, dormitório, dormitorio, suíte, suite, cama |
-| BANHEIRO | bathroom | banheiro, banho, wc, toalete, box, chuveiro |
-| LAVABO | passage | lavabo |
-| VARANDA | outdoor_small | varanda, sacada, balcão, balcao, terracinha |
-| ESCRITORIO | secondary | escritório, escritorio, home office, estúdio, estudio, biblioteca |
-| CLOSET | secondary | closet, vestiário, vestiario, guarda-roupa |
-| GARAGEM | secondary | garagem, vaga, estacionamento, box carro |
-| DESPENSA | secondary | despensa, adega, depósito, deposito, storage |
-| AREA_SERVICO | service | área de serviço, area de servico, lavanderia, serviço, servico, tanque |
-| HALL | passage | hall, entrada, recepção interna, antessala, circulação, circulacao, corredor, porta |
-| ESCADA | passage | escada, escadaria, degraus |
-| ACADEMIA | common | academia, fitness, musculação, musculacao |
-| SALAO_FESTAS | common | salão de festas, salao de festas, salão, salao, festas, brinquedoteca |
+| BEDROOM | bedroom | quarto, dormitório, dormitorio, suíte, suite, cama, bedroom |
+| BATHROOM | bathroom | banheiro, banho, wc, toalete, box, chuveiro, bathroom |
+| POWDER_ROOM | passage | lavabo, powder room |
+| BALCONY | outdoor_small | varanda, sacada, balcão, balcao, terracinha, balcony |
+| OFFICE | secondary | escritório, escritorio, home office, estúdio, estudio, biblioteca, office, study |
+| CLOSET | secondary | closet, vestiário, vestiario, guarda-roupa, wardrobe |
+| GARAGE | secondary | garagem, vaga, estacionamento, box carro, garage, parking |
+| PANTRY | secondary | despensa, adega, depósito, deposito, storage, pantry, cellar |
+| LAUNDRY | service | área de serviço, area de servico, lavanderia, serviço, servico, tanque, laundry, utility room |
+| HALL | passage | hall, entrada, recepção interna, antessala, circulação, circulacao, corredor, porta, hallway, corridor |
+| STAIRS | passage | escada, escadaria, degraus, stairs, staircase |
+| GYM | common | academia, fitness, musculação, musculacao, gym |
+| PARTY_ROOM | common | salão de festas, salao de festas, salão, salao, festas, brinquedoteca, party room |
 | PLAYGROUND | common | playground, parquinho, quadra |
-| PORTARIA | common | portaria, lobby, recepção, recepcao, guarita |
-| DETALHE | default | detalhe, decoração, decoracao, objeto, acabamento |
-| NAO_IDENTIFICADO | default | *(nothing matched, and no model confirmed one)* |
+| LOBBY | common | portaria, lobby, recepção, recepcao, guarita, reception |
+| DETAIL | default | detalhe, decoração, decoracao, objeto, acabamento, detail |
+| UNIDENTIFIED | default | *(nothing matched, and no model confirmed one)* |
 
-`SUITE` before `QUARTO` is deliberate and it is the one pair the keyword rule
+`SUITE` before `BEDROOM` is deliberate and it is the one pair the keyword rule
 cannot separate on its own: every suite is also a bedroom, so the qualifier —
 `master`, `principal`, `1` — is what distinguishes them, and it sits *after* the
-noun. When the label is bare `Suíte 2` the position rule lands on `QUARTO`, which
+noun. When the label is bare `Suíte 2` the position rule lands on `BEDROOM`, which
 is right: only the master gets `SUITE`.
 
-`porta` under `HALL` is safe next to `PORTARIA` only because ties on position are
+`porta` under `HALL` is safe next to `LOBBY` only because ties on position are
 broken by the longer keyword: both match `Portaria` at position 0, and `portaria`
 is longer. Adding a synonym that is a *prefix* of another one is fine for that
 reason; adding one that is a prefix and *earlier in the label* is not.
@@ -77,7 +78,7 @@ reason; adding one that is a prefix and *earlier in the label* is not.
 **`condomínio` is deliberately not a synonym of anything.** A folder named
 `3_Condomínio/` holds the gym, the lobby, the party room and the pool deck all at
 once, so mapping the folder's name to one ambiente would confidently mislabel most
-of it. With no keyword to match it falls to `NAO_IDENTIFICADO` and the vision pass
+of it. With no keyword to match it falls to `UNIDENTIFIED` and the vision pass
 names each photo on its own — which is the whole point of having one. Resist the
 urge to add it.
 
@@ -90,7 +91,7 @@ read as the room, for every photograph in the delivery at once.
 
 The codes below are stripped out of a label before any synonym is matched.
 
-| Código | O que é |
+| Code | What it is |
 |---|---|
 | `WC-N` | WeCare property reference — **`WC` is WeCare**, not *water closet* |
 
@@ -99,12 +100,12 @@ Deliberately not pinned to five digits: a shorter legacy reference would slip
 through a stricter pattern and be read as a bathroom, which is the exact failure
 this table exists to stop.
 
-**The `wc → BANHEIRO` row in the vocabulary above is correct and must stay.** In
+**The `wc → BATHROOM` row in the vocabulary above is correct and must stay.** In
 Portuguese a WC *is* a bathroom, and a photographer who names a folder `WC 2`
 means one. The two readings genuinely collide, and the collision is resolved by
 shape, not by deleting one of them: `WC` followed by a hyphen and digits is a
 property reference, `wc` anywhere else is a bathroom. Measured on 2026-07-31:
-a 48-photo house arrived as one `BANHEIRO` because its folder was
+a 48-photo house arrived as one `BATHROOM` because its folder was
 `WC-00660 - Casa MAD Alter`.
 
 Add a row here when a new client's reference format contains a room word. A code
@@ -128,19 +129,19 @@ Change it when the pictures plainly show something else. The things that actuall
 get mislabelled:
 
 - A `Lavabo` (guest cloakroom — a basin and a toilet, no shower and no bath) that
-  turns out to have a shower box or a bath, which makes it a `BANHEIRO`.
+  turns out to have a shower box or a bath, which makes it a `BATHROOM`.
 - A bedroom that is really the master suite. `SUITE` is for **one** room in a
   property and one only: the master. If the photographer's label carries a number
-  and that number is not 1, the answer is `QUARTO` — however well appointed the
+  and that number is not 1, the answer is `BEDROOM` — however well appointed the
   room is, however many built-in wardrobes it has, however good the view from its
   balcony. `Suíte 3` is the third bedroom, not a second master. Do not promote it.
-- A `Sala` that is really a dining room (`JANTAR`), or a dining area photographed
+- A `Sala` that is really a dining room (`DINING`), or a dining area photographed
   from the living room and labelled as one.
-- A `Varanda` (small balcony off a room) that is really a `TERRACO` (a large open
-  roof area) or has a grill in it (`CHURRASQUEIRA`).
+- A `Varanda` (small balcony off a room) that is really a `TERRACE` (a large open
+  roof area) or has a grill in it (`BARBECUE`).
 - Anything shot in the building's common areas — gym, lobby, party room, pool
   deck — filed under the apartment's own rooms, or the reverse.
-- A `Quarto` with a desk that is actually an `ESCRITORIO`, when there is no bed.
+- A `Quarto` with a desk that is actually an `OFFICE`, when there is no bed.
 
 Judge by what the room is *for* and what is fixed in it — plumbing, cabinetry, a
 bed, a cooktop — not by the decor or how nice it looks.
@@ -151,7 +152,7 @@ instead of letting it change the answer for the whole set. That happens when a
 photographer's folder holds one stray file.
 
 If the pictures do not let you tell — too dark, too tight a crop, an empty white
-wall — say so by returning `NAO_IDENTIFICADO` rather than guessing. An honest
+wall — say so by returning `UNIDENTIFIED` rather than guessing. An honest
 unknown is fixed by a person in a few seconds; a confident wrong answer is not.
 
 Answer with a single JSON object and nothing else — no prose before or after, no
@@ -198,26 +199,26 @@ kitchen, and that name goes on a file a client receives.
 
 Some pairs that are genuinely easy to confuse, and what settles each:
 
-- A bed in frame makes it `QUARTO`, whatever else is in the room — a chair, a
+- A bed in frame makes it `BEDROOM`, whatever else is in the room — a chair, a
   desk, a wardrobe, a television. Only a room with **no** bed and a desk is
-  `ESCRITORIO`.
+  `OFFICE`.
 - `SUITE` is for the master bedroom and for **one** room in a property. Alone with
   a single photograph you cannot know which bedroom is the master, so the answer
-  for a bedroom is `QUARTO`.
-- A cooktop, an oven or a run of kitchen cabinetry with a sink makes it `COZINHA`.
-  A table with chairs and no cooking anywhere is `JANTAR`; a sofa and a coffee
-  table is `SALA`.
-- A toilet plus a shower box or a bath is `BANHEIRO`. A toilet and a basin with
-  neither shower nor bath is `LAVABO`.
-- Open to the sky, roofless, large, on top of the building — `TERRACO`. Small,
-  covered, hanging off a room — `VARANDA`. With a grill in it —
-  `CHURRASQUEIRA`. Water you can swim in — `PISCINA`.
+  for a bedroom is `BEDROOM`.
+- A cooktop, an oven or a run of kitchen cabinetry with a sink makes it `KITCHEN`.
+  A table with chairs and no cooking anywhere is `DINING`; a sofa and a coffee
+  table is `LIVING`.
+- A toilet plus a shower box or a bath is `BATHROOM`. A toilet and a basin with
+  neither shower nor bath is `POWDER_ROOM`.
+- Open to the sky, roofless, large, on top of the building — `TERRACE`. Small,
+  covered, hanging off a room — `BALCONY`. With a grill in it —
+  `BARBECUE`. Water you can swim in — `POOL`.
 - A view out of a window is not a room. Name the room you are standing in, not
-  what you can see from it. `VISTA` is only for a photograph whose subject *is*
+  what you can see from it. `VIEW` is only for a photograph whose subject *is*
   the view.
 
 If this picture does not let you tell — too dark, too tight a crop, an empty white
-wall, a close-up of an object — the answer is `NAO_IDENTIFICADO`. Return it and say
+wall, a close-up of an object — the answer is `UNIDENTIFIED`. Return it and say
 why. **An honest unknown is fixed by a person in a few seconds; a confident wrong
 answer travels all the way to the client under a wrong filename.** Guessing is the
 worse error here, and you will never be penalised for admitting the picture did
@@ -258,7 +259,7 @@ look very similar and are still two rooms. So look at the fixed things, not at t
 overall impression.
 
 **When you are not sure, put them together.** A room split in error invents a
-`QUARTO_02` that does not exist, and that name goes on a file a client receives; a
+`BEDROOM_02` that does not exist, and that name goes on a file a client receives; a
 room left merged is corrected by a person in one click on the page they are already
 looking at. The two mistakes do not cost the same.
 
@@ -305,7 +306,7 @@ sending this documentation to the model as part of a prompt — the same guard
 two of them.** CONFIRM opens with "photographs of ONE room" and "agree unless you
 can see that they are wrong" — both right for a labelled room, both false when
 there is no label. Sharing it is what let a photograph of a bed be named
-`COZINHA`: the model was simultaneously told the set was one room and told not to
+`KITCHEN`: the model was simultaneously told the set was one room and told not to
 force the set to agree. Editing one block now cannot disturb the other two.
 
 The list of valid names is **not** written into the prompt above. It is built

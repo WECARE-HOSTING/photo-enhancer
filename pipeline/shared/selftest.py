@@ -39,7 +39,7 @@ sandbox anyway.
 
 All of it inside `WC-00123 - Casa Teste/`, the folder a Drive download wraps a
 delivery in — and `WC-` plus digits is a WeCare reference, while `wc` really is
-a synonym of BANHEIRO. Nothing in that name may ever become a room. It is also
+a synonym of BATHROOM. Nothing in that name may ever become a room. It is also
 the job's name: the job is born as `Job_0029_WC-00123-Casa-Teste`.
 
 - `2_Sala Cobertura_11.JPG` and friends: rooms named the way photographers name
@@ -134,9 +134,10 @@ normalised text, and the text itself is kept once, under `texts`, by that hash.
 Two runs on one machine produce the same snapshot. `--golden FILE` compares
 every photograph in the job's stage folders, at each of the first six
 checkpoints (the ones the v1 layout had), with a snapshot taken from the v1
-layout, matched by file name: each must be byte-identical to one of the same
-name there, and a v1 photograph with no match must be one this layout dropped by
-design (`developed/`, `originais/`).
+layout, matched by file name — v1's room codes read as the English ones that
+replaced them, `SALA_01_0001.jpg` as `LIVING_01_0001.jpg`: each must be
+byte-identical to one of the same name there, and a v1 photograph with no match
+must be one this layout dropped by design (`developed/`, `originais/`).
 
 ## Not covered
 
@@ -219,20 +220,20 @@ SIZES = {"2_Sala Cobertura_11.JPG": BIG, "6_Banheiro_3.JPG": TALL}
 BUSY = {"6_Banheiro_3.JPG"}
 
 # What the vocabulary must make of each label.
-SLUG = {"Sala Cobertura": "SALA", "Cozinha": "COZINHA", "Suíte 1": "SUITE",
-        "Quarto": "QUARTO", "Banheiro": "BANHEIRO",
-        unicodedata.normalize("NFC", AREA): "AREA_SERVICO"}
+SLUG = {"Sala Cobertura": "LIVING", "Cozinha": "KITCHEN", "Suíte 1": "SUITE",
+        "Quarto": "BEDROOM", "Banheiro": "BATHROOM",
+        unicodedata.normalize("NFC", AREA): "LAUNDRY"}
 
 # The rooms in the order the photographer walked them: the leading number of
 # `2_Sala Cobertura`, `3_Cozinha`, … `6_Banheiro`; a label with no number, and a
-# photograph with none, after them. The sheet, `picks.txt` and the gallery all
-# follow it.
-WALK = ["SALA_01", "COZINHA_01", "SUITE_01", "QUARTO_01", "BANHEIRO_01", "AREA_SERVICO_01"]
+# photograph with none, after them, in the order of their codes. The sheet,
+# `picks.txt` and the gallery all follow it.
+WALK = ["LIVING_01", "KITCHEN_01", "SUITE_01", "BEDROOM_01", "BATHROOM_01", "LAUNDRY_01"]
 
 # What the person does on the pages.
-MOVE_TO_ROOM = ("IMG_4821.JPG", "SALA_01")          # 'the model got this one wrong'
-MOVE_TO_NEW = ("5_Quarto_4.JPG", "QUARTO")          # '+ novo QUARTO'
-MOVE_LABELLED = ("2_Sala Cobertura_13.JPG", "COZINHA_01")   # a labelled photo, to a room that exists
+MOVE_TO_ROOM = ("IMG_4821.JPG", "LIVING_01")          # 'the model got this one wrong'
+MOVE_TO_NEW = ("5_Quarto_4.JPG", "BEDROOM")          # '+ novo BEDROOM'
+MOVE_LABELLED = ("2_Sala Cobertura_13.JPG", "KITCHEN_01")   # a labelled photo, to a room that exists
 PICK_NOTE = "luz da janela, a melhor das cinco"
 PICKS = ["2_Sala Cobertura_11.JPG", "IMG_4821.JPG", "3_Cozinha_2.JPG",
          "4_Suíte 1_1.JPG", "5_Quarto_1.JPG", "5_Quarto_4.JPG",
@@ -614,6 +615,29 @@ def photographs(sandbox: Path) -> "dict[str, str]":
 # The camera originals travel with the job instead.
 BY_DESIGN = ("/developed/", "/originais/")
 
+# The room codes v1 named its files with, and the ones this layout names the same
+# photographs with. A golden photograph's name differs from its twin's here by
+# its code and by nothing else; the codes the two share are not listed.
+V1_CODES = {
+    "FACHADA": "FACADE", "VISTA": "VIEW", "PISCINA": "POOL", "TERRACO": "TERRACE",
+    "JARDIM": "GARDEN", "CHURRASQUEIRA": "BARBECUE", "SALA": "LIVING",
+    "JANTAR": "DINING", "COZINHA": "KITCHEN", "QUARTO": "BEDROOM",
+    "BANHEIRO": "BATHROOM", "LAVABO": "POWDER_ROOM", "VARANDA": "BALCONY",
+    "ESCRITORIO": "OFFICE", "GARAGEM": "GARAGE", "DESPENSA": "PANTRY",
+    "AREA_SERVICO": "LAUNDRY", "ESCADA": "STAIRS", "ACADEMIA": "GYM",
+    "SALAO_FESTAS": "PARTY_ROOM", "PORTARIA": "LOBBY", "DETALHE": "DETAIL",
+    "NAO_IDENTIFICADO": "UNIDENTIFIED",
+}
+# A photograph named by a room — `SALA_01_0001.jpg`, `_edit`, `_final`, `_edit_r1`
+# — split into its code and the rest. A camera file or a proxy does not match.
+V1_NAME_RE = re.compile(r"^([A-Z][A-Z_]*?)(_\d{2}_\d{4}(?:_[^.]*)?\.\w+)$")
+
+
+def renamed(v1_name: str) -> str:
+    """What this layout calls the photograph v1 named `v1_name`."""
+    m = V1_NAME_RE.match(v1_name)
+    return V1_CODES.get(m.group(1), m.group(1)) + m.group(2) if m else v1_name
+
 
 def against_golden(golden: dict, captured: "dict[str, dict[str, str]]"
                    ) -> "tuple[list[str], int, int]":
@@ -621,7 +645,8 @@ def against_golden(golden: dict, captured: "dict[str, dict[str, str]]"
 
     By file name, because job numbers and folders differ by design: each
     photograph here must be byte-identical to one of the same name in the golden
-    checkpoint of the same name, and each golden photograph must be matched here
+    checkpoint of the same name — the v1 name read through `renamed()`, since the
+    room codes are English now — and each golden photograph must be matched here
     or sit in a folder this layout dropped. `.fake-fal/` is the fakes' own
     scratch, not a photograph of the job, and is left out on both sides."""
     problems, matched, dropped = [], 0, 0
@@ -636,7 +661,7 @@ def against_golden(golden: dict, captured: "dict[str, dict[str, str]]"
         for path, h in mine.items():
             have[PurePosixPath(path).name].add(h)
         for path, h in theirs.items():
-            want[PurePosixPath(path).name].add(h)
+            want[renamed(PurePosixPath(path).name)].add(h)
         for path, h in mine.items():
             name = PurePosixPath(path).name
             if h in want.get(name, ()):
@@ -645,7 +670,7 @@ def against_golden(golden: dict, captured: "dict[str, dict[str, str]]"
                 problems.append(f"[{cp}] {path}: "
                                 + ("differs from v1" if name in want else "not in v1"))
         for path, h in theirs.items():
-            if h in have.get(PurePosixPath(path).name, ()):
+            if h in have.get(renamed(PurePosixPath(path).name), ()):
                 continue
             if any(d in "/" + path for d in BY_DESIGN):
                 dropped += 1
@@ -890,11 +915,11 @@ def step_select(t: Test) -> None:
     img = cat["IMG_4821.JPG"]
     check(img["label"] == "—" and img["source"] == "vision",
           f"the unlabelled photo is {img['label']}/{img['source']}, not named from the picture")
-    check(img["ambiente"] not in ("BANHEIRO", "NAO_IDENTIFICADO"),
+    check(img["ambiente"] not in ("BATHROOM", "UNIDENTIFIED"),
           f"the unlabelled photo came back {img['ambiente']}")
-    bath = sorted(k for k, r in cat.items() if r["ambiente"] == "BANHEIRO")
+    bath = sorted(k for k, r in cat.items() if r["ambiente"] == "BATHROOM")
     check(bath == [f"6_Banheiro_{i}.JPG" for i in range(1, 5)],
-          "something besides the bathroom was filed as BANHEIRO — WC- read as a room?")
+          "something besides the bathroom was filed as BATHROOM — WC- read as a room?")
     check(not any("WC" in r["label"] for r in cat.values()),
           "the property's folder was taken as a room label")
     check((t.sel / "rooms.md").read_text(encoding="utf-8").startswith(f"# {SHOOT} — Rooms"),
@@ -909,7 +934,7 @@ def step_select(t: Test) -> None:
           "the sheet's ticks are not the ranking pass's picks")
     check(f"vision      {len(chosen)} pre-ticked" in p.stdout, "no vision summary line")
     t.state["standin"] = img["ambiente"]
-    check(sheet.rooms == WALK + [f"{img['ambiente']}_01"],
+    check(sheet.rooms == WALK[:-1] + sorted(WALK[-1:] + [f"{img['ambiente']}_01"]),
           f"the sheet's rooms are not in walkthrough order: {sheet.rooms}")
     pair = [b for b in sheet.boxes if b["pick"] in TWIN or b["pick"] in TWIN.values()]
     seconds = [b["pick"] for b in pair if not b["best"]]
@@ -956,30 +981,30 @@ def step_select_free(t: Test) -> None:
     cat = catalog(t.sel)
     img, q = cat[MOVE_TO_ROOM[0]], cat[MOVE_TO_NEW[0]]
     check((img["ambiente"], img["visto"], img["sala"], img["source"])
-          == ("SALA", t.state["standin"], "01", "manual"),
+          == ("LIVING", t.state["standin"], "01", "manual"),
           f"the moved photo reads {img}")
     check((q["ambiente"], q["visto"], q["sala"], q["source"])
-          == ("QUARTO", "QUARTO", "02", "manual"), f"the split photo reads {q}")
+          == ("BEDROOM", "BEDROOM", "02", "manual"), f"the split photo reads {q}")
     check(all(cat[f"5_Quarto_{i}.JPG"]["sala"] == "01" for i in (1, 2, 3)),
-          "the rest of the bedroom left QUARTO_01")
+          "the rest of the bedroom left BEDROOM_01")
     # A photograph you move joins the room you name, whatever its file says: its
     # label is the photographer's word for where it was taken, not a second room.
     moved = cat[MOVE_LABELLED[0]]
     check((moved["ambiente"], moved["visto"], moved["sala"], moved["source"])
-          == ("COZINHA", "SALA", "01", "manual"), f"the moved labelled photo reads {moved}")
+          == ("KITCHEN", "LIVING", "01", "manual"), f"the moved labelled photo reads {moved}")
     check(all(cat[f"3_Cozinha_{i}.JPG"]["sala"] == "01" for i in range(1, 5)),
           "moving a labelled photo into the kitchen renumbered the kitchen")
     check("> **Not verified.**" in (t.sel / "rooms.md").read_text(encoding="utf-8"),
           "a --free catalogue does not say it is unverified")
     sheet = Sheet(t.sel / "review.html")
     by = {b["pick"]: b for b in sheet.boxes}
-    check("QUARTO_02" in sheet.rooms and f"{t.state['standin']}_01" not in sheet.rooms,
+    check("BEDROOM_02" in sheet.rooms and f"{t.state['standin']}_01" not in sheet.rooms,
           f"the sheet's rooms are {sorted(sheet.rooms)}")
-    check(by[MOVE_TO_ROOM[0]]["room"] == "SALA_01" and by[MOVE_TO_NEW[0]]["room"] == "QUARTO_02"
-          and by[MOVE_LABELLED[0]]["room"] == "COZINHA_01",
+    check(by[MOVE_TO_ROOM[0]]["room"] == "LIVING_01" and by[MOVE_TO_NEW[0]]["room"] == "BEDROOM_02"
+          and by[MOVE_LABELLED[0]]["room"] == "KITCHEN_01",
           "the three corrected photos are not under their new rooms")
-    check("COZINHA_02" not in sheet.rooms, "the moved labelled photo made a COZINHA_02 of its own")
-    walk = WALK[:4] + ["QUARTO_02"] + WALK[4:]
+    check("KITCHEN_02" not in sheet.rooms, "the moved labelled photo made a KITCHEN_02 of its own")
+    walk = WALK[:4] + ["BEDROOM_02"] + WALK[4:]
     check(sheet.rooms == walk, f"the sheet's rooms are not in walkthrough order: {sheet.rooms}")
     check(not sheet.ticked(), "the free re-run ticked something")
     check(next_line(p) == f"./pe open {N}", f"select --free's next is {next_line(p)!r}")
@@ -1014,11 +1039,11 @@ def step_picks(t: Test) -> None:
     by_room = {b["pick"]: b["room"] for b in sheet.boxes}
     seen = [r for i, r in enumerate(by_room[f] for f in order)
             if i == 0 or r != by_room[order[i - 1]]]
-    check(seen == WALK[:4] + ["QUARTO_02"] + WALK[4:],
+    check(seen == WALK[:4] + ["BEDROOM_02"] + WALK[4:],
           f"picks.txt does not follow the walkthrough: {seen}")
     cat = catalog(t.sel)
     check(all((cat[f]["ambiente"], cat[f]["sala"]) == (room[:-3], room[-2:]) for f, room in
-              (MOVE_TO_ROOM, (MOVE_TO_NEW[0], "QUARTO_02"), MOVE_LABELLED))
+              (MOVE_TO_ROOM, (MOVE_TO_NEW[0], "BEDROOM_02"), MOVE_LABELLED))
           and all(cat[f"3_Cozinha_{i}.JPG"]["sala"] == "01" for i in range(1, 5)),
           "checking the rooms again undid a correction")
     check(next_line(p) == f"./pe develop {N}", f"with picks, select's next is {next_line(p)!r}")
@@ -1059,9 +1084,9 @@ def step_develop(t: Test) -> None:
         expected[f"{key[0]}_{key[1]:02d}_{counters[key]:04d}.jpg"] = src
     got = sorted(x.name for x in t.edit.iterdir())
     check(got == sorted(expected), f"1_edit/ holds {got}")
-    for name, src in (("QUARTO_02_0001.jpg", MOVE_TO_NEW[0]), ("SALA_01_0003.jpg", MOVE_TO_ROOM[0]),
+    for name, src in (("BEDROOM_02_0001.jpg", MOVE_TO_NEW[0]), ("LIVING_01_0003.jpg", MOVE_TO_ROOM[0]),
                       ("SUITE_01_0001.jpg", "4_Suíte 1_1.JPG"),
-                      ("AREA_SERVICO_01_0001.jpg", "DSC_0101.JPG")):
+                      ("LAUNDRY_01_0001.jpg", "DSC_0101.JPG")):
         check(expected.get(name) == src, f"{name} is not {src}")
     sizes = {"2_Sala Cobertura_11.JPG": (2400, 1600), "6_Banheiro_3.JPG": TALL}
     for name, src in expected.items():
@@ -1132,7 +1157,7 @@ def step_edit(t: Test) -> None:
 
 
 def step_missing_edit(t: Test) -> None:
-    victim = "COZINHA_01_0001"
+    victim = "KITCHEN_01_0001"
     (t.edit / f"{victim}_edit.jpg").unlink()
     p = t.pe("approve", N, code=1)
     check(f"error: 1 foto(s) de {JOB} não têm resultado:" in p.stderr and victim in p.stderr,
@@ -1154,7 +1179,7 @@ def step_missing_edit(t: Test) -> None:
 
 
 def step_rework(t: Test) -> None:
-    target, kept = "SALA_01_0001", "COZINHA_01_0001"
+    target, kept = "LIVING_01_0001", "KITCHEN_01_0001"
     gate, record = t.edit / "gate.txt", t.job / "gate.md"
     page = GatePage(t.edit / "review.html")
 
@@ -1206,14 +1231,14 @@ def step_rework(t: Test) -> None:
 
 
 def step_edit_approve(t: Test) -> None:
-    kept = "COZINHA_01_0001"
+    kept = "KITCHEN_01_0001"
     t.refused("edit", N, "--approve", code=2, says=f"use ./pe approve {N}")
     t.refused("mark", N, "--no-serve", code=2, says=f"error: {JOB} is at edit, not watermark;")
     page = GatePage(t.edit / "review.html")
-    write_like_server(t.edit / "gate.txt", gate_text(page, {"SALA_01_0002": (True, "", "")}))
+    write_like_server(t.edit / "gate.txt", gate_text(page, {"LIVING_01_0002": (True, "", "")}))
     p = t.pe("approve", N, code=1)
     check("error: gate.txt ainda marca 1 foto(s) para refazer:" in p.stderr
-          and "SALA_01_0002" in p.stderr, "approve did not refuse a photo marked to go back")
+          and "LIVING_01_0002" in p.stderr, "approve did not refuse a photo marked to go back")
     check(t.stage_folders() == [S0, S1], "the refused approve moved the job on")
 
     # 'Limpar' takes the ticks off; what is written in a box stays, as a note.
@@ -1252,7 +1277,7 @@ def step_mark(t: Test) -> None:
         check((t.wm / f).is_file(), f"no 2_watermark/{f}")
     check(next_line(p) == f"./pe approve {N}", f"mark's next is {next_line(p)!r}")
 
-    target = "BANHEIRO_01_0001"
+    target = "BATHROOM_01_0001"
     auto = inks[target]
     force = "light" if auto == "dark" else "dark"
     page = GatePage(t.wm / "review.html")
@@ -1569,7 +1594,7 @@ STEPS = (
      step_fetch, None),
     ("2 at selection: edit, mark and approve refused, status names select", step_refusals_at_selection, None),
     ("3 select: classified and ranked through the fake vision", step_select, None),
-    ("4 select --free: two photos moved into rooms that exist, a second QUARTO, as the sheet writes it",
+    ("4 select --free: two photos moved into rooms that exist, a second BEDROOM, as the sheet writes it",
      step_select_free, None),
     ("5 picks.txt as the sheet writes it, read back over a fresh ranking pass", step_picks, "cull"),
     ("6 develop with an unreadable pick: nothing built, no .partial, still at selection",
@@ -1634,45 +1659,45 @@ def parsers(scratch: Path) -> int:
     p.write_bytes((
         "# gate.txt — Job_0029_WC-00123-Casa-Teste · copied from review.html at 2026-11-29T10:00:00+00:00\r\n"
         "\r\n"
-        "redo SALA_01_0001                # the sofa came out plastic, redo it\r\n"
-        "note COZINHA_01_0001             # the counter got brighter, but it passes\r\n"
-        "redo QUARTO_01_0001_edit.jpg\r\n"
+        "redo LIVING_01_0001                # the sofa came out plastic, redo it\r\n"
+        "note KITCHEN_01_0001             # the counter got brighter, but it passes\r\n"
+        "redo BEDROOM_01_0001_edit.jpg\r\n"
         "REDO\tjobs/Job_0029_X/1_edit/SUITE_01_0001.jpg   # photo #2 came out dark\r\n"
         "   # only a note, no name\r\n"
-        "note   BANHEIRO_01_0001          # gone, ink=light. redo it\r\n"
-        "redo SALA_01_0002 # glow=on\r\n").encode("utf-8"))
+        "note   BATHROOM_01_0001          # gone, ink=light. redo it\r\n"
+        "redo LIVING_01_0002 # glow=on\r\n").encode("utf-8"))
     marks = gate.parse(p)
     eq("gate.parse", [(m.key, m.back, m.comment, m.opts) for m in marks], [
-        ("SALA_01_0001", True, "the sofa came out plastic, redo it", {}),
-        ("COZINHA_01_0001", False, "the counter got brighter, but it passes", {}),
-        ("QUARTO_01_0001_edit.jpg", True, "", {}),
+        ("LIVING_01_0001", True, "the sofa came out plastic, redo it", {}),
+        ("KITCHEN_01_0001", False, "the counter got brighter, but it passes", {}),
+        ("BEDROOM_01_0001_edit.jpg", True, "", {}),
         ("jobs/Job_0029_X/1_edit/SUITE_01_0001.jpg", True, "photo #2 came out dark", {}),
-        ("BANHEIRO_01_0001", False, "gone, redo it", {"ink": "light"}),
-        ("SALA_01_0002", True, "", {"glow": "on"})])
+        ("BATHROOM_01_0001", False, "gone, redo it", {"ink": "light"}),
+        ("LIVING_01_0002", True, "", {"glow": "on"})])
     eq("gate.parse missing file", gate.parse(scratch / "absent.txt"), [])
     # The grammar before this one — a bare name, a `+` — and a verb with no name:
     # each refused by its line number, with both forms shown. The good line is
     # not named.
-    p.write_text("# copied\nSALA_01_0001   # the old way\n+COZINHA_01_0001\nredo\n"
-                 "note QUARTO_01_0001\n", encoding="utf-8")
+    p.write_text("# copied\nLIVING_01_0001   # the old way\n+KITCHEN_01_0001\nredo\n"
+                 "note BEDROOM_01_0001\n", encoding="utf-8")
     try:
         gate.parse(p)
         eq("gate.parse old grammar", "accepted", "ValueError")
     except ValueError as e:
         eq("gate.parse names each bad line, and only those",
-           [x in str(e) for x in ("line 2: SALA_01_0001   # the old way",
-                                  "line 3: +COZINHA_01_0001", "line 4: redo", "line 5")],
+           [x in str(e) for x in ("line 2: LIVING_01_0001   # the old way",
+                                  "line 3: +KITCHEN_01_0001", "line 4: redo", "line 5")],
            [True, True, True, False])
         eq("gate.parse shows both forms",
            ("redo NAME   #" in str(e), "note NAME   #" in str(e)), (True, True))
-    p.write_text("{\\rtf1\\ansi\\deff0 SALA_01_0001}", encoding="utf-8")
+    p.write_text("{\\rtf1\\ansi\\deff0 LIVING_01_0001}", encoding="utf-8")
     try:
         gate.parse(p)
         eq("gate.parse RTF", "accepted", "ValueError")
     except ValueError as e:
         eq("gate.parse RTF names the trap", "Rich Text" in str(e), True)
     eq("jobs.strip_result", [jobs.strip_result(Path(m.key).stem) for m in marks[2:4]],
-       ["QUARTO_01_0001", "SUITE_01_0001"])
+       ["BEDROOM_01_0001", "SUITE_01_0001"])
 
     # gate.picks — a bracket with untidy `+`, a decomposed name kept as written,
     # an empty comment.
@@ -1700,22 +1725,22 @@ def parsers(scratch: Path) -> int:
         "# x — Rooms", "",
         "| Room | Seen | Index | Photographer label | File | Source | Note |",
         "|---|---|---|---|---|---|---|",
-        "| SALA | SALA | 01 | Sala Cobertura | `2_Sala Cobertura_11.JPG` | filename | — |",
-        "| COZINHA | SALA | 01 | Sala Cobertura | `2_Sala Cobertura_13.JPG` | manual | — |",
-        "| QUARTO   | QUARTO | 02 | Quarto | `5_Quarto_4.JPG` | manual | — |",
-        "| quarto | QUARTO | 01 | Quarto | `5_Quarto_3.JPG` | filename | — |",
+        "| LIVING | LIVING | 01 | Sala Cobertura | `2_Sala Cobertura_11.JPG` | filename | — |",
+        "| KITCHEN | LIVING | 01 | Sala Cobertura | `2_Sala Cobertura_13.JPG` | manual | — |",
+        "| BEDROOM   | BEDROOM | 02 | Quarto | `5_Quarto_4.JPG` | manual | — |",
+        "| quarto | BEDROOM | 01 | Quarto | `5_Quarto_3.JPG` | filename | — |",
         f"| SUITE | — | x1 | {NFD('Suíte 1')} | `{NFD('4_Suíte 1_1.JPG')}` | keyword | olhar |",
-        "| BANHEIRO | BANHEIRO | 01 | — | — | filename | — |",
-        "| SALA | SALA | 01 | a | `b.JPG` | filename | — | demais |", ""]), encoding="utf-8")
+        "| BATHROOM | BATHROOM | 01 | — | — | filename | — |",
+        "| LIVING | LIVING | 01 | a | `b.JPG` | filename | — | demais |", ""]), encoding="utf-8")
     rows = rooms.read_catalog(cat)
     fold = rooms.fold_name
     eq("read_catalog keys", sorted(rows), sorted(fold(n) for n in (
         "2_Sala Cobertura_11.JPG", "2_Sala Cobertura_13.JPG", "5_Quarto_4.JPG",
         NFC("4_Suíte 1_1.JPG"))))
     r = rows.get(fold("2_Sala Cobertura_13.JPG"))
-    eq("read_catalog edit", r and (r.ambiente, r.visto, r.sala, r.edited), ("COZINHA", "SALA", 1, True))
+    eq("read_catalog edit", r and (r.ambiente, r.visto, r.sala, r.edited), ("KITCHEN", "LIVING", 1, True))
     r = rows.get(fold("5_Quarto_4.JPG"))
-    eq("read_catalog split", r and (r.ambiente, r.sala, r.edited, r.source), ("QUARTO", 2, False, "manual"))
+    eq("read_catalog split", r and (r.ambiente, r.sala, r.edited, r.source), ("BEDROOM", 2, False, "manual"))
     r = rows.get(fold(NFC("4_Suíte 1_1.JPG")))
     eq("read_catalog NFD row by NFC key", r and (r.visto, r.sala, r.label, r.note, r.filename),
        ("", 1, NFD("Suíte 1"), "olhar", NFD("4_Suíte 1_1.JPG")))
@@ -1724,11 +1749,11 @@ def parsers(scratch: Path) -> int:
 
     # The label-to-room mapping.
     vocab = rooms.load()
-    for label, want in (("Sala Cobertura", "SALA"), ("Lavabo Cobertura", "LAVABO"),
+    for label, want in (("Sala Cobertura", "LIVING"), ("Lavabo Cobertura", "POWDER_ROOM"),
                         (NFC("Suíte 1"), "SUITE"), (NFD("Suíte 1"), "SUITE"),
-                        ("Suite Master", "SUITE"), ("Quarto", "QUARTO"), ("WC 2", "BANHEIRO"),
-                        (NFC("Área de Serviço"), "AREA_SERVICO"),
-                        (NFD("Área de Serviço"), "AREA_SERVICO"),
+                        ("Suite Master", "SUITE"), ("Quarto", "BEDROOM"), ("WC 2", "BATHROOM"),
+                        (NFC("Área de Serviço"), "LAUNDRY"),
+                        (NFD("Área de Serviço"), "LAUNDRY"),
                         (SHOOT, None), ("WC-00123", None), ("IMG_4821", None)):
         eq(f"slug_for({label!r})", vocab.slug_for(label)[0], want)
     eq("has_code", [vocab.has_code(x) for x in (SHOOT, "wc-660", "WC 2")], [True, True, False])
@@ -1765,9 +1790,9 @@ def parsers(scratch: Path) -> int:
         eq("develop.resolve unknown", str(e), "no such file in source/: nope.JPG")
 
     eq("parse_name", [rooms.parse_name(s) for s in
-                      ("QUARTO_02_0001_edit", "AREA_SERVICO_01_0003_final", "SALA_1_0001")],
-       [("QUARTO", 2, 1), ("AREA_SERVICO", 1, 3), None])
-    eq("format_name", rooms.format_name("QUARTO", 2, 1), "QUARTO_02_0001")
+                      ("BEDROOM_02_0001_edit", "LAUNDRY_01_0003_final", "LIVING_1_0001")],
+       [("BEDROOM", 2, 1), ("LAUNDRY", 1, 3), None])
+    eq("format_name", rooms.format_name("BEDROOM", 2, 1), "BEDROOM_02_0001")
 
 
     # The job's folder, and the command every script prints.
@@ -1791,7 +1816,7 @@ def parsers(scratch: Path) -> int:
     link = "https://drive.google.com/drive/folders/1X2-jGl9W5tzfke68eVIv8imVMxPkQoU6"
     card = scratch / "index" / JOB_DIR
     (card / S1).mkdir(parents=True)
-    (card / S1 / "SALA_01_0001.jpg").write_bytes(b"")
+    (card / S1 / "LIVING_01_0001.jpg").write_bytes(b"")
     (card / "job.md").write_text(f"# {JOB} — {SHOOT}\n\n**Delivery:** {SHOOT}\n"
                                  "**Born:** 2026-12-01T10:00:00+00:00\n", encoding="utf-8")
     eq("jobs.archived_row link", jobs.archived_row(card, link),

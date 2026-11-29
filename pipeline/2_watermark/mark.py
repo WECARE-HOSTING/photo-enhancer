@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Put the WeCare mark on one photo, in the corner, legible over whatever is there.
 
-    ./_config/.venv/bin/python "pipeline/2_watermark/mark.py" "jobs/Job_0029_Casa/1_edit/SALA_01_0001_edit.jpg" --out /tmp/try
+    ./_config/.venv/bin/python "pipeline/2_watermark/mark.py" "jobs/Job_0029_Casa/1_edit/LIVING_01_0001_edit.jpg" --out /tmp/try
     ./_config/.venv/bin/python "pipeline/2_watermark/mark.py" <photo> --variant light
 
 Reads `<name>_edit.jpg`, writes `<name>_final.jpg` beside it. The API's output is

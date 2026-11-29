@@ -38,8 +38,8 @@ now **says so** — a band at the top naming `Open.command`, the double-clickabl
 launcher this module writes beside every page, which reopens it served. The band
 and the launcher are one pair on purpose: see `serve_note()`.
 
-    redo SALA_01_0002       # the sofa came out with a plastic texture
-    note COZINHA_01_0001    # the counter got brighter than I wanted, but it passes
+    redo LIVING_01_0002     # the sofa came out with a plastic texture
+    note KITCHEN_01_0001    # the counter got brighter than I wanted, but it passes
 
 `redo` sends a photo back; `note` keeps it and records the sentence. Each line
 says which one in a word. The grammar before it read a bare name as *send it

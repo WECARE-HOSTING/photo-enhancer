@@ -24,14 +24,14 @@ different building, a different sky. Fuse the bracket first and it is given the
 view that was actually there.
 
 The picks land in the job's `1_edit/` under the name they keep for the rest of
-their lives — `SALA_01_0002.jpg`. The ambiente and the room were settled by
+their lives — `LIVING_01_0002.jpg`. The ambiente and the room were settled by
 `cull.py` and are read from `rooms.md`; the only thing decided here is the
 number, because only here is it known which photographs were actually picked.
 Numbering earlier would leave gaps where the unpicked ones were.
 
-    rooms.md          SALA / room 01     <- cull.py decided this
+    rooms.md          LIVING / room 01   <- cull.py decided this
     picks.txt         2_Sala Cobertura_11.JPG, 2_Sala Cobertura_23.JPG
-    ->                SALA_01_0001.jpg, SALA_01_0002.jpg
+    ->                LIVING_01_0001.jpg, LIVING_01_0002.jpg
 
 **The stage appears whole or not at all.** Everything is built in
 `1_edit.partial/` and renamed to `1_edit/` only when every pick worked — the

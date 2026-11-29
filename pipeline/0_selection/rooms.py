@@ -11,8 +11,8 @@ and writes the per-job catalogue `rooms.md`, in the job's `0_selection/`.
 
 The name it produces travels untouched from here to `3_delivery/`:
 
-    AMBIENTE _ NN _ NNNN .jpg           QUARTO_02_0001.jpg
-    AMBIENTE _ NN _ NNNN _edit .jpg     QUARTO_02_0001_edit.jpg
+    AMBIENTE _ NN _ NNNN .jpg           BEDROOM_02_0001.jpg
+    AMBIENTE _ NN _ NNNN _edit .jpg     BEDROOM_02_0001_edit.jpg
 
     AMBIENTE  a slug from ROOMS.md — uppercase, no digits
     NN        which physical room of that kind, in walkthrough order
@@ -44,7 +44,7 @@ AMBIENTES_PATH = paths.ROOMS_VOCAB
 # see that they are wrong", which is right for confirming a label and false when
 # there is no label to confirm. The unlabelled path was handed both premises and
 # then told, eleven lines later, not to force the photographs to agree. Measured on
-# `WC-00284`: four photographs, three of them of a bed, came back `COZINHA`.
+# `WC-00284`: four photographs, three of them of a bed, came back `KITCHEN`.
 PROMPT_MARKERS = [
     ("confirm", "===== CONFIRM PROMPT"),   # a label exists — is it right?
     ("name", "===== NAME PROMPT"),         # no label — what is this one photograph?
@@ -54,7 +54,7 @@ PROMPT_END = "===== END OF AMBIENTES"
 
 # A slug is uppercase letters and underscores, never a digit — the digits are what
 # separate the name from the numbers that follow it. `[A-Z][A-Z_]*` greedily eats
-# `AREA_SERVICO` and stops at the first digit group, which is why the two numeric
+# `POWDER_ROOM` and stops at the first digit group, which is why the two numeric
 # fields can be anchored at the end without ambiguity.
 SLUG_RE = re.compile(r"^[A-Z][A-Z_]*$")
 NAME_RE = re.compile(r"^(?P<ambiente>[A-Z][A-Z_]*)_(?P<sala>\d{2})_(?P<n>\d{4})$")
@@ -65,7 +65,7 @@ NAME_RE = re.compile(r"^(?P<ambiente>[A-Z][A-Z_]*)_(?P<sala>\d{2})_(?P<n>\d{4})$
 # a path and imports across. Keeping it that way is a one-line grep:
 #     grep -rn "NAME_RE" --include=*.py .
 
-UNKNOWN = "NAO_IDENTIFICADO"
+UNKNOWN = "UNIDENTIFIED"
 CATALOG_NAME = "rooms.md"
 
 # The catalogue's seven columns, in order. Read back **by position**, never by
@@ -77,7 +77,7 @@ COLUMNS = ("Room", "Seen", "Index", "Photographer label", "File", "Source", "Not
 COL_ROOM, COL_SEEN, COL_INDEX, COL_LABEL, COL_FILE, COL_SOURCE, COL_NOTE = range(7)
 MANUAL = "manual"           # the source of a row a person wrote
 
-# A room as the sheet names it: the slug and its two-digit index, `SALA_01`.
+# A room as the sheet names it: the slug and its two-digit index, `LIVING_01`.
 # Spelled so the same pattern runs in Python and in the page's JavaScript.
 ROOM_RE = re.compile(r"^([A-Z][A-Z_]*)_(\d{2})$")
 
@@ -123,7 +123,7 @@ def fold_name(name: str) -> str:
 
 
 def parse_name(stem: str) -> "tuple[str, int, int] | None":
-    """`QUARTO_02_0001` -> `("QUARTO", 2, 1)`. None when it is not one of ours.
+    """`BEDROOM_02_0001` -> `("BEDROOM", 2, 1)`. None when it is not one of ours.
 
     Tolerates any result suffix, so a caller can ask what ambiente an enhanced or
     watermarked file belongs to without stripping it first. This used to know
@@ -137,7 +137,7 @@ def parse_name(stem: str) -> "tuple[str, int, int] | None":
 
 
 def format_name(ambiente: str, sala: int, n: int) -> str:
-    """`("QUARTO", 2, 1)` -> `QUARTO_02_0001`. No extension."""
+    """`("BEDROOM", 2, 1)` -> `BEDROOM_02_0001`. No extension."""
     return f"{ambiente}_{sala:02d}_{n:04d}"
 
 
@@ -180,7 +180,7 @@ class Vocabulary:
         """Remove every property reference from a label. Folded, ready to match.
 
         A property code is not a room, but it can look exactly like one: WeCare
-        writes `WC-00660`, and `wc` is a perfectly good synonym of `BANHEIRO`. The
+        writes `WC-00660`, and `wc` is a perfectly good synonym of `BATHROOM`. The
         collision is resolved by shape — a room word followed by a hyphen and
         digits is a reference — and it is resolved *here*, once, so that every
         caller that turns a label into an ambiente is protected rather than only
@@ -376,7 +376,7 @@ def number_rooms(groups: "list") -> None:
 
     Groups arrive in walkthrough order — the photographer numbered their files as
     they walked the property, which beats anything inferred — so the first bedroom
-    they entered is `QUARTO_01`. Mutates the groups; returns nothing.
+    they entered is `BEDROOM_01`. Mutates the groups; returns nothing.
     """
     seen: "dict[str, int]" = {}
     for g in groups:
@@ -419,8 +419,8 @@ _Written by `pipeline/0_selection/cull.py` on {stamp}. Vocabulary `ROOMS.md` \
 `#{fingerprint}`._
 
 Which room every photograph in this shoot is of, and where that answer came from.
-The name each picked photo is delivered under is built from this: `SALA` + index
-`01` becomes `SALA_01_0001.jpg`.
+The name each picked photo is delivered under is built from this: `LIVING` + index
+`01` becomes `LIVING_01_0001.jpg`.
 
 **`Room` and `Index` are yours to correct.** Edit either, re-run `cull.py`, and
 your value wins. Easier than editing this file by hand: change the room under a
@@ -429,15 +429,15 @@ whole file with the changed cells already rewritten — paste it back over this 
 
 - `Room` is *what kind of room* it is. Correcting it turns `Source` to
   `manual`, and that room is then never sent to the model again.
-- `Index` is *which room of that kind* — the `02` in `QUARTO_02_0001.jpg`. Change
+- `Index` is *which room of that kind* — the `02` in `BEDROOM_02_0001.jpg`. Change
   it to split one room into two, which is the only way to say that two bedrooms
   photographing alike are different bedrooms. Each half then gets its own quota.
   A number you do not touch is recomputed from the grouping, and numbering stays
-  dense: write `05` into a shoot with two bedrooms and you get `QUARTO_02`.
+  dense: write `05` into a shoot with two bedrooms and you get `BEDROOM_02`.
 
   Changing `Room` discards that row's `Index`, because an index only means
   something inside the kind of room it was handed out in — a photograph moved from
-  `QUARTO_02` to `SALA` joins `SALA_01`, rather than inventing a `SALA_02`.
+  `BEDROOM_02` to `LIVING` joins `LIVING_01`, rather than inventing a `LIVING_02`.
 
 `Seen` is output, not input, and editing it does nothing useful. It is what the
 last run's check actually saw, and it is how your `Room` edit is recognised: a

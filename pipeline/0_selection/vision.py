@@ -23,7 +23,7 @@ has to be in view to answer differs:
   is no set to compare against and nothing to defend, so batching buys nothing and
   costs everything: the answer array truncated at `MAX_TOKENS` and each missing
   photograph inherited the batch's majority vote. That is how photographs of a bed
-  were delivered as `COZINHA`.
+  were delivered as `KITCHEN`.
 
 The model judges what a measurement cannot see: what the room is for, whether it
 looks cared for, whether the set hangs together, and the strategy document's
@@ -95,7 +95,7 @@ BATCH_MAX_IMAGES = 12
 # photograph compared only against half the set can be filed as a new room because
 # its real room was in the other half. Above this count the split is skipped and
 # says so, which leaves the rooms merged and correctable by hand; inventing a
-# QUARTO_02 out of a partial view is the worse error.
+# BEDROOM_02 out of a partial view is the worse error.
 SPLIT_MAX_IMAGES = 12
 
 # Sent at this long edge, downscaled from the 1600px proxy. Images dominate the
@@ -112,7 +112,7 @@ TEMPERATURE = 0.2
 # bed in this picture" and "is this the same bedroom as that one" have answers,
 # and the sampling that gives a ranking pass its useful variety only makes these
 # unstable. Measured on `WC-00284` at 0.2: one run in three split the veranda into
-# two rooms over four photographs of one hammock, and a wrong `VARANDA_02` is a
+# two rooms over four photographs of one hammock, and a wrong `BALCONY_02` is a
 # wrong filename. Which run you got decided the delivery.
 CLASSIFY_TEMPERATURE = 0.0
 
@@ -439,7 +439,7 @@ class Classification:
     # folded filename -> what went wrong. Per-image mode only, and deliberately
     # separate from `named`: a photograph the model *looked at* and could not place
     # was checked and came back unknown, while one whose call failed was never
-    # checked at all. Both end at NAO_IDENTIFICADO and the catalogue's `Source`
+    # checked at all. Both end at UNIDENTIFIED and the catalogue's `Source`
     # column is where the difference shows — `vision` against `none`.
     failed: "dict[str, str]" = field(default_factory=dict)
     per_image: bool = False
@@ -558,10 +558,10 @@ def _name_each(out: Classification, label, mapped, scenes: "list", vocab,
       rare one.
     - The fallback then filed those photographs under whatever the rest of the
       batch happened to be. Measured on `WC-00284`: three photographs of a bed
-      were delivered as `COZINHA`, because they sat in a five-image tail batch that
+      were delivered as `KITCHEN`, because they sat in a five-image tail batch that
       voted kitchen. Nothing in the output said a guess had been substituted.
 
-    A photograph now gets its own answer or an honest `NAO_IDENTIFICADO`. That
+    A photograph now gets its own answer or an honest `UNIDENTIFIED`. That
     costs one call per photograph — cents on this model — and it is the correct
     price for the field that becomes a client's filename.
     """
@@ -762,7 +762,7 @@ def split_rooms(ambiente: str, scenes: "list", cache: dict, split_prompt: str,
     **Every failure mode here resolves to "one room".** A missing file, a repeated
     file, an unparseable answer, too many photographs to show at once: all of them
     leave the ambiente merged, which is the state a person fixes with one click on
-    the contact sheet. The opposite error invents a `QUARTO_02` that does not
+    the contact sheet. The opposite error invents a `BEDROOM_02` that does not
     exist and writes it into a filename that reaches a client, and no click undoes
     that once the job has moved on.
     """
@@ -954,12 +954,12 @@ def _one_call(room: str, scenes: "list", slots: int, rules,
             v.rejected.append({"scene": by_name[key],
                                "why": str(entry.get("why", "")).strip()})
 
-    # The ranking pass is handed the room name as a premise — `Room: "COZINHA_01"`
+    # The ranking pass is handed the room name as a premise — `Room: "KITCHEN_01"`
     # — and until this list existed it had no way to say the premise was wrong. It
     # simply wrote a kitchen-flavoured reason for whatever it was shown, so a
     # misclassified photograph arrived on the contact sheet with a confident
     # caption agreeing with the mistake. Measured on `WC-00284`: a terrace filed
-    # under COZINHA was praised for "destacando a geladeira".
+    # under KITCHEN was praised for "destacando a geladeira".
     for entry in data.get("nao_pertence", []) or []:
         if not isinstance(entry, dict):
             continue

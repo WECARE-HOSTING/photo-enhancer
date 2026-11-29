@@ -467,7 +467,7 @@ def parse_labels(photo: Path, source_dir: Path,
     """
     room = order = shot = None
     # `WC-660.jpg` splits into room `WC` + shot `660` under the second pattern,
-    # and `WC` maps to BANHEIRO. The check has to sit here, on the whole stem,
+    # and `WC` maps to BATHROOM. The check has to sit here, on the whole stem,
     # rather than on `room` afterwards: by then the digits that identify it as a
     # reference have already been taken away as the shot number.
     if not (vocab and vocab.has_code(photo.stem)):
@@ -499,7 +499,7 @@ def parse_labels(photo: Path, source_dir: Path,
     #
     # Unless that folder carries the property's reference, in which case it is the
     # wrapper the whole delivery arrived in and says nothing about a room. Taking
-    # it anyway is how 48 photographs of a house became one `BANHEIRO`: the folder
+    # it anyway is how 48 photographs of a house became one `BATHROOM`: the folder
     # was `WC-00660 - Casa MAD Alter` and `wc` is a synonym of bathroom. Leaving
     # `room` as None is the honest answer — it makes the profiler say the rooms
     # are not in the filenames, which is true, and routes the delivery to the
@@ -880,7 +880,7 @@ class RoomGroup:
 
     @property
     def name(self) -> str:
-        """`QUARTO_02` — the stem every photo in this room is delivered under.
+        """`BEDROOM_02` — the stem every photo in this room is delivered under.
 
         Also the group's identity everywhere a room needs a unique key: the
         photographer's label is not one, because two areas of a delivery can both
@@ -932,14 +932,14 @@ def labels_distinguish(scenes: "list[Scene]",
     **An absent label is not a distinguishing one**, which is the whole reason this
     is a function rather than a `!=`. On `WC-00284` one veranda photograph carried
     no label while three others said `casa lagoa`; counting the absence as a
-    difference put it in a `VARANDA_02` of its own, though every picture shows the
+    difference put it in a `BALCONY_02` of its own, though every picture shows the
     same hammock against the same brick parapet.
 
     **Nor is the label of a photograph a person filed by hand.** Moved on the sheet
     from the living room to the kitchen, `2_Sala Cobertura_13.JPG` still says
     `Sala Cobertura` — where the photographer stood, not a second kitchen. Counted,
-    it divided the kitchen in two: the moved photograph became `COZINHA_01` on its
-    own and the real kitchen `COZINHA_02`.
+    it divided the kitchen in two: the moved photograph became `KITCHEN_01` on its
+    own and the real kitchen `KITCHEN_02`.
 
     Computed from the labels alone, so it answers the same on every run. An earlier
     version derived this from whether the split pass had spoken, and that pass is
@@ -1005,7 +1005,7 @@ def group_rooms(scenes: "list[Scene]", rules: Rules,
 
         A room number only means something inside the ambiente it was handed out
         in. Once a photograph leaves that ambiente the number is a leftover, and
-        carrying it across conjures a room that never existed — a `SALA_02` of one
+        carrying it across conjures a room that never existed — a `LIVING_02` of one
         photograph, whose name a client eventually reads. Two ways that happens,
         and they need different tests:
 
@@ -1013,7 +1013,7 @@ def group_rooms(scenes: "list[Scene]", rules: Rules,
           nothing else does: by the time this runs the catalogue has already been
           applied to the scene, so comparing the row's ambiente to the scene's
           compares a value with itself and is always true. That vacuous check was
-          the first version of this function and it let `SALA_02` through.
+          the first version of this function and it let `LIVING_02` through.
         - **The classifier moved it since the catalogue was written.** Then the
           scene's ambiente is the model's fresh answer and the row's is stale, so
           comparing them does work — this is the case it was written for.
@@ -1043,7 +1043,7 @@ def group_rooms(scenes: "list[Scene]", rules: Rules,
     # Where the label is left out of the key it still says where the room comes
     # in the walk: the photographer's number for it, the lowest when its
     # photographs carry more than one. Without it the rooms fell back to the order
-    # of their codes — AREA_SERVICO, BANHEIRO, COZINHA — on the sheet, in
+    # of their codes — BATHROOM, KITCHEN, LAUNDRY — on the sheet, in
     # `picks.txt` and so in the gallery, whenever each kind of room had one label,
     # which is most deliveries. One number per ambiente, so it orders rooms and
     # never splits one.
@@ -1096,7 +1096,7 @@ def group_rooms(scenes: "list[Scene]", rules: Rules,
                     sorted(ranked, key=lambda c: min(
                         (s.lead.path.name for s in ranked[c])))]
         # The canonical ambiente decides the category once there is one, so
-        # `Sala Cobertura` is filed as `SALA`/social by the vocabulary rather than
+        # `Sala Cobertura` is filed as `LIVING`/social by the vocabulary rather than
         # re-derived from free text here. Before the first pass has run there is
         # no ambiente yet, and RULES.md's own keyword matching stands in.
         if ambiente and vocab:
@@ -1118,14 +1118,14 @@ def group_rooms(scenes: "list[Scene]", rules: Rules,
         return out
 
     # Numbered on the walkthrough order above — the first bedroom the photographer
-    # entered is QUARTO_01 — and only then reordered so every room of one ambiente
+    # entered is BEDROOM_01 — and only then reordered so every room of one ambiente
     # sits together under one heading.
     rooms.number_rooms(out)
 
     # Gathering the ambientes does cost something: the strategy document wants each
     # bedroom followed immediately by its own ensuite, and this separates them. It
     # is the right trade anyway, because the walkthrough order stopped being the
-    # delivery order the moment the filename became `BANHEIRO_02_0001.jpg` — those
+    # delivery order the moment the filename became `BATHROOM_02_0001.jpg` — those
     # sort together on disk whatever this sheet does. A sheet ordered one way and a
     # folder ordered another is the version of this that helps nobody.
     #
@@ -1233,8 +1233,8 @@ def write_contact_sheet(job: Path, groups: "list[RoomGroup]", prof: Profile,
     total_angles = sum(g.angles for g in groups)
 
     # Grouped by ambiente, then by the physical room inside it. The two levels are
-    # different questions and collapsing them loses one: `QUARTO_01` and
-    # `QUARTO_02` each need their own quota counter, but you want to see all the
+    # different questions and collapsing them loses one: `BEDROOM_01` and
+    # `BEDROOM_02` each need their own quota counter, but you want to see all the
     # bedrooms together while deciding how many bedroom photographs the gallery
     # should hold.
     rows: "list[str]" = []
@@ -1364,7 +1364,7 @@ def tile(job: Path, s: Scene, g: RoomGroup, best: bool, siblings: int) -> str:
     # they answer different questions and can disagree. Until they were shown side
     # by side only the picker's sentence appeared — and the picker is *told* the
     # room, so a misfiled photograph arrived with a caption agreeing with the
-    # mistake. `casa lagoa-5.jpg` sat under COZINHA praised for "destacando a
+    # mistake. `casa lagoa-5.jpg` sat under KITCHEN praised for "destacando a
     # geladeira" while the classification note, visible nowhere on this page, said
     # it was a terrace with hammocks and a sea view.
     if s.not_this_room:
@@ -1504,15 +1504,15 @@ Quota: <b>{quota} slots</b> for a target of {lo}–{hi} — {accounting}. Each r
 counter turns red past its share. Grouped by ambiente, and within it by room, in
 the order the photographer numbered them — the order they walked the property.
 Each room's heading is the name its photographs are delivered under:
-<code>QUARTO_02</code> becomes <code>QUARTO_02_0001.jpg</code>. A green
+<code>BEDROOM_02</code> becomes <code>BEDROOM_02_0001.jpg</code>. A green
 <b class="fix">corrected</b> means the picture disagreed with the filename and the
 picture won; <b class="unv">?</b> means nobody checked. Red badges are the strategy
 document's hard rules; amber are worth a second look.<br>
 <b>The line under each photograph is the room it will be delivered as</b> — change
 it when the picture disagrees, or when one room turns out to be two. Two bedrooms
 that photograph alike are only told apart here, by looking at them together, so
-<code>+ novo QUARTO</code> gives the second one its own number, its own quota and
-its own <code>QUARTO_02_NNNN.jpg</code>. Then copy
+<code>+ novo BEDROOM</code> gives the second one its own number, its own quota and
+its own <code>BEDROOM_02_NNNN.jpg</code>. Then copy
 <code>{catalog_name}</code>, paste it over the file beside this one, and run
 <code>{recull_cmd}</code> — free, and it re-cuts the quota for the rooms
 you just created.</p>
@@ -1628,8 +1628,8 @@ function copyOut(text, btn, done, back) {{
 /* ---------------------------------------------------------------- the rooms
 
    Reassigning a photograph is the one correction that cannot be made anywhere
-   else: `rooms.md` can say a photograph is a QUARTO, but only looking at the
-   pictures together tells you *which* QUARTO, and this is the only place they
+   else: `rooms.md` can say a photograph is a BEDROOM, but only looking at the
+   pictures together tells you *which* BEDROOM, and this is the only place they
    are side by side.
 
    The page cannot write the file, same as picks.txt. What it emits instead is
@@ -1653,9 +1653,9 @@ function roomsInPlay() {{
 function nextFree(amb) {{
   // The lowest index this ambiente does not already use. Counting from the rooms
   // in play rather than from a counter means two photographs sent to
-  // `+ novo QUARTO` land in QUARTO_02 and QUARTO_03 — different rooms, which is
+  // `+ novo BEDROOM` land in BEDROOM_02 and BEDROOM_03 — different rooms, which is
   // what asking for a new one twice means. To put both in the same second
-  // bedroom, send the first and then pick QUARTO_02 by name for the rest.
+  // bedroom, send the first and then pick BEDROOM_02 by name for the rest.
   const used = new Set(roomsInPlay()
     .map(r => r.match(ROOM_RE))
     .filter(m => m && m[1] === amb).map(m => parseInt(m[2])));
@@ -1978,7 +1978,7 @@ def main() -> None:
     # the whole delivery and can only confirm or correct that single answer, so
     # the per-photograph pass that would have split the delivery never fires.
     # Measured on `WC-00660`, whose folder starts `WC-`: all 48 photographs of a
-    # whole house arrived as one BANHEIRO, corrected to one NAO_IDENTIFICADO.
+    # whole house arrived as one BATHROOM, corrected to one UNIDENTIFIED.
     # The label stays on the scene for the sheet's headings; only the ambiente it
     # would have claimed is withheld.
     named = 0 if prof.needs_room_recognition else name_rooms(scenes, vocab)
@@ -2434,7 +2434,7 @@ def classify_rooms(job: Path, groups: "list[RoomGroup]",
         # Skipped entirely in per-image mode. There is no group answer there to
         # apply: `c.ambiente` is a tally for the terminal line, and writing it over
         # the scenes is precisely the substitution that filed photographs of a bed
-        # under COZINHA. Every photograph below gets its own answer or an honest
+        # under KITCHEN. Every photograph below gets its own answer or an honest
         # unknown, and nothing falls back to the room.
         if not c.per_image:
             _apply_ambiente(g, c.ambiente, "vision" if c.corrigido else "filename",
@@ -2530,14 +2530,14 @@ def split_ambientes(scenes: "list[Scene]", vocab: "rooms.Vocabulary",
     """Work out which photographs of one kind of room are the *same* room.
 
     Sets `sala_hint` on the scenes; `group_rooms` is what turns that into
-    `QUARTO_02`. Returns a note for the sheet, and is never fatal — an ambiente
+    `BEDROOM_02`. Returns a note for the sheet, and is never fatal — an ambiente
     this cannot split stays as one room, which is where it was already.
 
     **This is the only pass in the stage that can answer the question at all.**
     Every other source of a physical room is a token: a numbered folder, a
     photographer's label, a `Sala` you typed. A flat folder of `IMG_9620.HEIC` has
     none of them, so two bedrooms arrive as one bedroom and the delivery goes out
-    with six photographs under `QUARTO_01`. A perceptual hash cannot stand in for
+    with six photographs under `BEDROOM_01`. A perceptual hash cannot stand in for
     it either, and not marginally: two views of one room from opposite corners hash
     further apart than two different rooms furnished from the same shop.
 

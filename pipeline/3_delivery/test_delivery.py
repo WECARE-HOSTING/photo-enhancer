@@ -224,9 +224,9 @@ def small_tree():
         "0_selection/source/IMG_0001.CR3": b"raw one " * 100,
         "0_selection/source/IMG_0002.CR3": b"raw two " * 100,
         "0_selection/rooms.md": b"| Room |\n",
-        "1_edit/SALA_01_0001.jpg": b"jpeg one " * 50,
-        "1_edit/SALA_01_0001_edit.jpg": b"edit one " * 50,
-        "3_delivery/SALA_01_0001_final.jpg": b"final one " * 50,
+        "1_edit/LIVING_01_0001.jpg": b"jpeg one " * 50,
+        "1_edit/LIVING_01_0001_edit.jpg": b"edit one " * 50,
+        "3_delivery/LIVING_01_0001_final.jpg": b"final one " * 50,
         "job.md": b"# Job_0042\n",
     }
 
@@ -481,7 +481,7 @@ def happy_path(box):
         "1_edit/empty.bin": b"",
         "1_edit/nested/deeper/still deeper/z & y #.txt": b"z",
         "2_watermark/watermark.md": b"| Photo |\n",
-        "3_delivery/SALA_01_0001_final.jpg": b"final" * 2000,
+        "3_delivery/LIVING_01_0001_final.jpg": b"final" * 2000,
         "job.md": b"# Job_0042\n",
         "empty folder": None,
         "1_edit/empty inside": None,
@@ -589,11 +589,11 @@ def second_upload_is_idempotent(box):
 def gate_remote_file_corrupted(box):
     tree = small_tree()
     job = box.job(tree)
-    plan = {"check": {"before": [{"do": "corrupt", "path": "1_edit/SALA_01_0001_edit.jpg"}]}}
+    plan = {"check": {"before": [{"do": "corrupt", "path": "1_edit/LIVING_01_0001_edit.jpg"}]}}
     with fake(box, plan):
         v = core.upload_and_verify(job, box.remote, JOB, 42)
     refused(box, job, v, "files differ on the remote", tree)
-    expect(v.report["check"]["differ"] == ["1_edit/SALA_01_0001_edit.jpg"], f"{v.report}")
+    expect(v.report["check"]["differ"] == ["1_edit/LIVING_01_0001_edit.jpg"], f"{v.report}")
 
 
 @case
@@ -1029,7 +1029,7 @@ def prune_removes_exactly_the_list(box):
         "0_selection/proxies/IMG_0001.jpg": b"p", "0_selection/proxies/sub/IMG_0002.jpg": b"p",
         "0_selection/review.html": b"r", "1_edit/review.html": b"r", "2_watermark/review.html": b"r",
         "1_edit/Open.command": b"o", "1_edit/gate.txt": b"g", "2_watermark/gate.txt": b"g",
-        ".DS_Store": b"d", "1_edit/.DS_Store": b"d", "1_edit/SALA_01_0001_edit.jpg.part": b"p",
+        ".DS_Store": b"d", "1_edit/.DS_Store": b"d", "1_edit/LIVING_01_0001_edit.jpg.part": b"p",
         "__pycache__/x.pyc": b"c", "1_edit/sub/__pycache__/y.pyc": b"c",
     }
     stay = {
@@ -1038,7 +1038,7 @@ def prune_removes_exactly_the_list(box):
         "1_edit/notes.part.txt": b"decoy", "1_edit/gate.txt.old": b"decoy",
         "3_delivery/Review.html": b"decoy", "3_delivery/__pycache__": b"a file, not a folder",
         "3_delivery/gate.txt/inner.txt": b"a folder named gate.txt",
-        "1_edit/SALA_01_0001.jpg": b"photo", "job.md": b"card",
+        "1_edit/LIVING_01_0001.jpg": b"photo", "job.md": b"card",
     }
     job = box.job({**gone, **stay})
     os.makedirs(os.path.join(job, "2_watermark", "sub"))
@@ -1052,7 +1052,7 @@ def prune_removes_exactly_the_list(box):
     removed = core.prune(job)
     expect(removed == sorted([
         ".DS_Store", "0_selection/proxies/", "0_selection/review.html", "1_edit/.DS_Store",
-        "1_edit/Open.command", "1_edit/SALA_01_0001_edit.jpg.part", "1_edit/gate.txt",
+        "1_edit/Open.command", "1_edit/LIVING_01_0001_edit.jpg.part", "1_edit/gate.txt",
         "1_edit/review.html", "1_edit/sub/__pycache__/", "2_watermark/gate.txt",
         "2_watermark/review.html", "__pycache__/"]), f"removed: {removed}")
     files, found_links = set(), set()
@@ -1088,7 +1088,7 @@ def prune_never_touches_the_photographers_files(box):
     gone = {
         "0_selection/proxies/IMG_0001.jpg": b"proxy", "0_selection/review.html": b"page",
         "0_selection/Open.command": b"launcher", "1_edit/gate.txt": b"marks",
-        "3_delivery/SALA_01_0001_final.jpg.part": b"half", "1_edit/sub/__pycache__/y.pyc": b"c",
+        "3_delivery/LIVING_01_0001_final.jpg.part": b"half", "1_edit/sub/__pycache__/y.pyc": b"c",
         "0_selection/source/.DS_Store": b"finder", "0_selection/source/sub/.DS_Store": b"finder",
     }
     stay = {
@@ -1103,7 +1103,7 @@ def prune_never_touches_the_photographers_files(box):
         "0_selection/source/sub/gate.txt": b"theirs",
         "1_edit/sub/review.html": b"below the top of a stage", "1_edit/sub/gate.txt": b"below",
         "2_watermark/sub/x.part": b"below", "review.html": b"the job's root is no stage",
-        "gate.txt": b"the root", "job.part": b"the root", "1_edit/SALA_01_0001.jpg": b"photo",
+        "gate.txt": b"the root", "job.part": b"the root", "1_edit/LIVING_01_0001.jpg": b"photo",
         "job.md": b"card",
     }
     job = box.job({**gone, **stay})
@@ -1111,7 +1111,7 @@ def prune_never_touches_the_photographers_files(box):
     expect(removed == sorted([
         "0_selection/Open.command", "0_selection/proxies/", "0_selection/review.html",
         "0_selection/source/.DS_Store", "0_selection/source/sub/.DS_Store", "1_edit/gate.txt",
-        "1_edit/sub/__pycache__/", "3_delivery/SALA_01_0001_final.jpg.part"]),
+        "1_edit/sub/__pycache__/", "3_delivery/LIVING_01_0001_final.jpg.part"]),
            f"removed: {removed}")
     expect(read_tree(job) == files_of(stay), f"left: {sorted(read_tree(job))}")
     # And through a whole delivery: every decoy reaches the remote, byte for byte.
@@ -1199,7 +1199,7 @@ def gate_check_lies_the_listing_does_not(box):
         v = core.upload_and_verify(job, box.remote, JOB, 42)
     refused(box, job, v, "not in the remote's own listing", tree)
     write_tree(dest, tree)                                  # all there, one byte off
-    with open(os.path.join(dest, "1_edit", "SALA_01_0001_edit.jpg"), "r+b") as fh:
+    with open(os.path.join(dest, "1_edit", "LIVING_01_0001_edit.jpg"), "r+b") as fh:
         first = fh.read(1)
         fh.seek(0)
         fh.write(bytes([first[0] ^ 0xFF]))

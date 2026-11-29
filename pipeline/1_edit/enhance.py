@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Phase 1 — every photo through fal.ai with the one fixed prompt in ENHANCE_PROMPT.md.
 
-    ./_config/.venv/bin/python "pipeline/1_edit/enhance.py" "jobs/Job_0029_Casa/1_edit/SALA_01_0001.jpg"
+    ./_config/.venv/bin/python "pipeline/1_edit/enhance.py" "jobs/Job_0029_Casa/1_edit/LIVING_01_0001.jpg"
 
 Same prompt, every photo. No per-photo analysis or per-photo prompt file:
 the model reads the attached source image itself; ENHANCE_PROMPT.md just tells it
@@ -13,8 +13,8 @@ read this file at all, because the comment exists precisely to override rules
 this prompt lays down. A comment that keeps coming back is a `ENHANCE_PROMPT.md` edit
 waiting to happen: the retouch fixes one photo, this file fixes every future one.
 
-The source's name is kept and `_edit` is appended — `SALA_01_0001.jpg` becomes
-`SALA_01_0001_edit.jpg`, alongside `SALA_01_0001_log.md`. Both are written **next
+The source's name is kept and `_edit` is appended — `LIVING_01_0001.jpg` becomes
+`LIVING_01_0001_edit.jpg`, alongside `LIVING_01_0001_log.md`. Both are written **next
 to the source photo**, inside its job folder, so a job stays one self-contained
 bundle. Nothing here renames, moves or archives anything; that is `batch.py`'s
 job.
@@ -331,7 +331,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("photo", nargs="?",
                     help="source photo, e.g. "
-                         "'jobs/Job_0029_Casa/1_edit/SALA_01_0001.jpg'")
+                         "'jobs/Job_0029_Casa/1_edit/LIVING_01_0001.jpg'")
     ap.add_argument("--model", default=DEFAULT_MODEL)
     ap.add_argument("--check", action="store_true",
                     help="audit ENHANCE_PROMPT.md for self-contradictions; no photo, no cost")

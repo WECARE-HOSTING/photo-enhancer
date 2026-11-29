@@ -7,7 +7,7 @@
     ./_config/.venv/bin/python "pipeline/1_edit/batch.py" --job 29 --workers 6
 
 One job at a time. Its `1_edit/` was built by `pipeline/0_selection/develop.py`
-with the photos already named — `SALA_01_0001.jpg` — and every result is written
+with the photos already named — `LIVING_01_0001.jpg` — and every result is written
 back into that folder under the same name plus `_edit`, so the stage stays one
 bundle: source, edit and log side by side. Nothing is renamed at this stage.
 
@@ -163,7 +163,7 @@ def fold_gate(job: Path, marks: "list", approved: int) -> None:
 def write_review(job: Path, folder: Path, model: str, wall: str) -> Path:
     pairs, missing = jobs.pairs_in(folder, SUFFIX)
     # Resolved, not raw: the page looks marks up by the checkbox's data-key, so
-    # a line pasted as `SALA_01_0001_edit.jpg` has to arrive here as the stem or
+    # a line pasted as `LIVING_01_0001_edit.jpg` has to arrive here as the stem or
     # it silently pre-fills nothing.
     marks, _ = resolve(folder)
     # What has already been asked of each photograph, so the page can show the
