@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Run the job waiting in `1 - edit/` through fal.ai, then stop and wait for you.
+"""Run a job's edit stage through fal.ai, then stop and wait for you.
 
-    ./_config/.venv/bin/python "pipeline/1_edit/batch.py"
-    ./_config/.venv/bin/python "pipeline/1_edit/batch.py" --job Job_0023 --workers 6
-    ./_config/.venv/bin/python "pipeline/1_edit/batch.py" --rework    # redo what you marked
-    ./_config/.venv/bin/python "pipeline/1_edit/batch.py" --approve   # -> the watermark stage
+    ./pe edit 29                 # batch.py --job 29
+    ./pe edit 29 --rework        # redo what you marked
+    ./pe approve 29              # batch.py --job 29 --approve -> the watermark stage
+    ./_config/.venv/bin/python "pipeline/1_edit/batch.py" --job 29 --workers 6
 
-One job at a time. It arrives from `pipeline/0_selection/develop.py` with its photos
-already named — `SALA_01_0001.jpg` — and every result is written back into the
-same folder under the same name plus `_edit`, so the job stays one bundle:
-source, edit and log side by side. Nothing is renamed at this stage.
+One job at a time. Its `1_edit/` was built by `pipeline/0_selection/develop.py`
+with the photos already named — `SALA_01_0001.jpg` — and every result is written
+back into that folder under the same name plus `_edit`, so the stage stays one
+bundle: source, edit and log side by side. Nothing is renamed at this stage.
 
 Photos run **concurrently**, `--workers` at a time; each is an independent
 upload -> generate -> download chain that spends almost all its time waiting on
@@ -22,13 +22,13 @@ partial failure a retry of just the failures. `--redo` overrides that.
 
 **The job does not advance itself.** "The API answered" and "this is good enough
 to send a client" are different questions and only the first one a script can
-answer. So a finished run writes `review-edit.html` and stops:
+answer. So a finished run writes `review.html` and stops:
 
-    batch.py            phase 1 — every photo, one fixed prompt -> review-edit.html
-    (look at it)        mark what is not good enough, write why, Copiar -> gate.txt
-    batch.py --rework   phase 3 — only those, each with your sentence as the
-                        entire prompt, editing the `_edit` and not the source
-    batch.py --approve  you said yes -> the watermark stage
+    ./pe edit 29           phase 1 — every photo, one fixed prompt -> review.html
+    (look at it)           mark what is not good enough, write why -> gate.txt
+    ./pe edit 29 --rework  phase 3 — only those, each with your sentence as the
+                           entire prompt, editing the `_edit` and not the source
+    ./pe approve 29        you said yes -> the watermark stage
 
 **Phase 3 is not phase 1 again.** `pipeline/1_edit/retouch.py` sends the `_edit.jpg`
 the human actually looked at, plus the original as a second reference, and their
@@ -38,7 +38,7 @@ because the sentence exists precisely to override it.
 That is why `--rework` deletes nothing, unlike every other rejection in this
 project: the `_edit.jpg` is phase 3's **input**, and the `_log.md` holds the
 original's CDN URL that saves uploading the photo a second time. The edit it
-replaces is shelved as `_edit_rN.jpg`, and `--approve` discards those.
+replaces is shelved as `_edit_rN.jpg`, and the approval discards those.
 
 **A photo marked back with no sentence stops the run**, before anything is
 recorded and before anything is spent — phase 3 *is* the sentence. Another draw
@@ -57,20 +57,17 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "shared"))
 import gate  # noqa: E402
-import ledger  # noqa: E402
 import paths  # noqa: E402
 import review  # noqa: E402
 import serve  # noqa: E402
 import jobs  # noqa: E402
 
-# The two phases this script drives. Both live beside it in this folder now.
-sys.path.insert(0, str(paths.EDICAO_DIR))
-sys.path.insert(0, str(paths.RETOQUE_DIR))
+# The two phases this script drives, both beside it in this folder.
 import enhance  # noqa: E402  — phase 1: the fixed ENHANCE_PROMPT.md, every photo
 import retouch  # noqa: E402  — phase 3: one free instruction, one photo
 
 SUFFIX = "_edit"
-STAGE = HERE.name
+STAGE = "edit"          # its label in paths.STAGES and in gate.md — never a folder
 
 # How many photos are in flight at once. Each spends most of its time waiting on
 # fal, so threads (not processes) are the right tool. 4 is comfortable; raise it
@@ -110,15 +107,15 @@ def process(photo: Path, model: str,
     return photo, "ok", "", lines
 
 
-def resolve(job: Path) -> "tuple[list, list[str]]":
-    """Parse `gate.txt` and normalise its keys to real source stems.
+def resolve(folder: Path) -> "tuple[list, list[str]]":
+    """Parse the stage folder's `gate.txt`; normalise its keys to real stems.
 
     Forgiving about what gets pasted — a bare stem, a filename, an `_edit.jpg`
     or a path all name the same photo. Anything that still resolves to nothing
     is handed back as unknown, because a line the human wrote and the script
     silently dropped is worse than a line it complains about.
     """
-    path = job / gate.NAME
+    path = folder / gate.NAME
     if not path.exists():
         return [], []
     try:
@@ -126,7 +123,7 @@ def resolve(job: Path) -> "tuple[list, list[str]]":
     except ValueError as e:
         sys.exit(f"error: {e}")
 
-    known = {p.stem for p in jobs.photos_in(job)}
+    known = {p.stem for p in jobs.photos_in(folder)}
     resolved, unknown = [], list(bad)
     for m in marks:
         m.key = jobs.strip_result(Path(m.key).stem)
@@ -134,31 +131,26 @@ def resolve(job: Path) -> "tuple[list, list[str]]":
     return resolved, [getattr(u, "key", u) for u in unknown]
 
 
-def read_gate(job: Path, required: bool) -> "tuple[list, list[str]]":
+def read_gate(folder: Path, required: bool) -> "tuple[list, list[str]]":
     """`resolve()`, but insisting the file exists and names something."""
-    path = job / gate.NAME
-    resolved, unknown = resolve(job)
+    path = folder / gate.NAME
+    resolved, unknown = resolve(folder)
 
     if required and not resolved:
         sys.exit(
-            f"error: {paths.rel(path)} não nomeia nenhuma foto de {job.name}.\n"
-            f"       Abra {job.name}/{review.NAME}, marque o que precisa "
+            f"error: {paths.rel(path)} não nomeia nenhuma foto deste trabalho.\n"
+            f"       Abra {paths.rel(folder / review.NAME)}, marque o que precisa "
             "refazer, clique\n       'Copiar marcações' e cole no arquivo, "
             "substituindo tudo (⌘A ⌘V ⌘S).")
     return resolved, unknown
 
 
 def fold_gate(job: Path, marks: "list", approved: int) -> None:
-    """Write the human's decisions into `gate.md` before anything is deleted."""
+    """Write the human's decisions into the job's `gate.md` before anything is
+    deleted."""
     n = gate.rounds_so_far(job, STAGE) + 1
     again = gate.repeats(job, STAGE, marks)      # ask before this round is written
     gate.fold(job, STAGE, n, marks, approved)
-
-    back = [m for m in marks if m.back]
-    commented = [m for m in marks if m.comment]
-    ledger.append(paths.EDIT_DIR, job.name, "gate", len(back),
-                  f"{len(back)} de volta, {len(commented)} comentada(s) · "
-                  f"`{gate.RECORD}` rodada {n}")
 
     if again:
         print(f"\nnota        {len(again)} foto(s) já tinham voltado antes: "
@@ -168,72 +160,74 @@ def fold_gate(job: Path, marks: "list", approved: int) -> None:
               "toda foto futura; o comentário vale só para esta.")
 
 
-def write_review(job: Path, model: str, wall: str) -> Path:
-    pairs, missing = jobs.pairs_in(job, SUFFIX)
+def write_review(job: Path, folder: Path, model: str, wall: str) -> Path:
+    pairs, missing = jobs.pairs_in(folder, SUFFIX)
     # Resolved, not raw: the page looks marks up by the checkbox's data-key, so
     # a line pasted as `SALA_01_0001_edit.jpg` has to arrive here as the stem or
     # it silently pre-fills nothing.
-    marks, _ = resolve(job)
+    marks, _ = resolve(folder)
     # What has already been asked of each photograph, so the page can show the
     # request next to the result. Read out of the logs and `gate.md` at draw
     # time — the sentences ride to a run in memory and are never state.
-    dest = review.write(job, pairs, model, wall, missing, marks,
-                        history=review.gather(job, pairs))
-    gate.ensure_stub(job, review.NAME, job.name)
+    dest = review.write(job, folder, pairs, model, wall, missing, marks,
+                        history=review.gather(job, folder, pairs))
+    gate.ensure_stub(folder, review.NAME, job.name)
     print(f"\npágina      {paths.rel(dest)}")
     print(f'  open      "{dest}"')
-    print(f'  open -e   "{job / gate.NAME}"     # cole aqui (⌘A ⌘V ⌘S)')
+    print(f'  open -e   "{folder / gate.NAME}"     # cole aqui (⌘A ⌘V ⌘S)')
     return dest
 
 
 def gate_actions(job: Path) -> "dict[str, serve.Action]":
-    """The buttons `review-edit.html` gets when a server is behind it.
+    """The buttons the edit page gets when a server is behind it.
 
     Every one of them writes the same `gate.txt` the clipboard button produces
-    and then runs the same command the terminal would. `--no-serve` on each: the
-    child must not open a second server on top of the one launching it.
+    and then runs the same command the terminal would. `--no-serve` on the one
+    that re-invokes this script: the child must not open a second server on top
+    of the one launching it.
     """
-    me = Path(__file__).resolve()
-    job_args = ("--job", job.name, "--no-serve")
+    n = str(jobs.number(job))
     return {a.name: a for a in (
         serve.Action("save_gate", f"Salvar em {gate.NAME}", writes=gate.NAME,
                      note="grava as marcações e para aí — nada é enviado"),
         serve.Action("rework", "Refazer as marcadas", writes=gate.NAME,
-                     script=me, args=("--rework", *job_args), tone="bad",
+                     verb="edit", args=(n, "--rework", "--no-serve"), tone="bad",
                      danger="A fal.ai cobra por foto enviada. Cada frase acima "
                             "vira o prompt inteiro de um retoque.",
                      note="fase 3: retoca só as marcadas, a partir do _edit"),
         # Same rule as the clipboard Aprovar button: approving a job you have
-        # just ticked photographs in throws that rework away at the archive step.
+        # just ticked photographs in throws that rework away at the next stage.
         serve.Action("approve", "Aprovar e mandar adiante", writes=gate.NAME,
-                     script=me, args=("--approve", *job_args), tone="go",
-                     note=f"move o trabalho para {paths.MARCA_DIR.name}/",
+                     verb="approve", args=(n,), tone="go",
+                     note="leva o trabalho para a marca d'água, "
+                          f"{paths.STAGE_FOLDERS['watermark']}/",
                      outcome="ends_session", needs_clean=True),
     )}
 
 
-def serve_gate(job: Path, allowed: bool, photos: int) -> None:
+def serve_gate(job: Path, folder: Path, allowed: bool, photos: int) -> None:
     """Hand the page over to a local server, and wait there until Ctrl-C."""
     if not serve.enabled(allowed):
         return
-    serve.run(root=job, page=review.NAME, actions=gate_actions(job),
+    serve.run(root=folder, page=review.NAME, actions=gate_actions(job),
               title=job.name, counts={"fotos": photos})
 
 
-def approve(job: Path) -> None:
+def approve(job: Path, folder: Path) -> None:
     """You said it is good. Check it is finished, record it, then move it on.
 
     The check is not second-guessing you — a photo with no edit has nothing to
     show and so never appeared on the page at all. Moving a job with a hole in
     it would put it beyond the stage that knows how to fill it.
     """
-    pairs, missing = jobs.pairs_in(job, SUFFIX)
+    pairs, missing = jobs.pairs_in(folder, SUFFIX)
     if missing:
-        sys.exit(f"error: {len(missing)} foto(s) de {job.name} não têm resultado:\n"
+        sys.exit(f"error: {len(missing)} foto(s) de {jobs.short(job)} não têm resultado:\n"
                  f"       {', '.join(missing[:8])}{' …' if len(missing) > 8 else ''}\n"
-                 "       Rode batch.py para fazê-las, depois aprove.")
+                 f"       Rode {paths.cmd('edit', jobs.number(job))} para fazê-las, "
+                 "depois aprove.")
 
-    marks, unknown = read_gate(job, required=False)
+    marks, unknown = read_gate(folder, required=False)
     if unknown:
         print(f"nota        {len(unknown)} linha(s) de {gate.NAME} não nomeiam "
               f"foto deste trabalho e foram ignoradas: {', '.join(unknown[:4])}")
@@ -244,35 +238,36 @@ def approve(job: Path) -> None:
                  "       Rode --rework primeiro, ou apague essas linhas se "
                  "mudou de ideia.")
 
-    # Record first, delete second, move third. Until this order existed, approve
-    # unlinked the page and the rework list and *then* archived — destroying the
-    # rejection history at the exact moment it became permanent.
+    # Record first, delete second, advance third. Until this order existed,
+    # approve unlinked the page and the rework list and *then* archived —
+    # destroying the rejection history at the exact moment it became permanent.
     fold_gate(job, marks, approved=len(pairs))
-    # `Abrir.command` goes with the page it reopens — it is scratch of exactly the
+    # `Open.command` goes with the page it reopens — it is scratch of exactly the
     # same kind, and left behind it would point a double-click at a stage the job
-    # has already left. The next stage's batch.py writes page and launcher together
-    # on its first run, which is the command printed at the bottom of this one.
-    for scratch in (job / review.NAME, job / gate.NAME, job / gate.LAUNCHER):
+    # has already left. The next stage writes page and launcher together on its
+    # first run, which is the command printed at the bottom of this one.
+    for scratch in (folder / review.NAME, folder / gate.NAME, folder / gate.LAUNCHER):
         if scratch.exists():
             scratch.unlink()
     # The shelved retouch versions go too. They exist so a human can choose
-    # between rounds; once the job has moved there is nothing left to choose, and
-    # `3 - completed/` would otherwise fill with 2K images nobody opens. Said out
-    # loud, never silently — what happened stays in `gate.md` and each `_log.md`.
-    shelved = jobs.drop_shelved(job)
+    # between rounds; once the job has moved on there is nothing left to choose,
+    # and every delivered job would otherwise carry 2K images nobody opens. Said
+    # out loud, never silently — what happened stays in `gate.md` and each
+    # `_log.md`.
+    shelved = jobs.drop_shelved(folder)
     if shelved:
         print(f"descartado  {shelved} versão(ões) anterior(es) de retoque "
               "(`_edit_rN.jpg`)")
-    print(f"aprovado    {job.name} · {len(pairs)} foto(s)")
-    jobs.advance(job, paths.MARCA_DIR, paths.EDIT_DIR, len(pairs))
-    print("\nAgora a marca d'água:\n  "
-          + paths.cmd(paths.MARCA_CODE_DIR / "batch.py", "--job", job.name))
+    print(f"aprovado    {jobs.short(job)} · {len(pairs)} foto(s)")
+    jobs.enter(job, "watermark")
+    print("\nAgora a marca d'água:\n  " + paths.cmd("mark", jobs.number(job)))
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--job", help="job folder name (default: lowest-numbered waiting)")
+    ap.add_argument("--job", required=True,
+                    help="the job: 29, Job_0029 or its folder's name")
     ap.add_argument("--model", default=enhance.DEFAULT_MODEL)
     ap.add_argument("--workers", type=int, default=WORKERS,
                     help=f"photos in flight at once (default {WORKERS})")
@@ -283,7 +278,8 @@ def main() -> None:
                          "it marks — each one's comment is the whole prompt, and "
                          "it edits the result, not the source")
     ap.add_argument("--approve", action="store_true",
-                    help="you looked at the page and it is good — move the job on")
+                    help="you looked at the page and it is good — move the job on. "
+                         "What `./pe approve` runs")
     ap.add_argument("--page-only", action="store_true",
                     help=f"redraw {review.NAME} from what is already on disk and "
                          "serve it, without sending anything. What "
@@ -295,34 +291,34 @@ def main() -> None:
                          "it launches, so a child never opens a second one")
     args = ap.parse_args()
 
-    paths.EDIT_DIR.mkdir(exist_ok=True)
-    job = jobs.find_job(paths.EDIT_DIR, args.job)
-    all_photos = jobs.photos_in(job)
+    job = jobs.resolve(args.job)
+    folder = jobs.require_stage(job, STAGE)
+    n = jobs.number(job)
+    all_photos = jobs.photos_in(folder)
     if not all_photos:
-        sys.exit(f"error: {job.name} has no photos in it")
+        sys.exit(f"error: {paths.rel(folder)} has no photos in it")
 
     if args.approve:
-        approve(job)
+        approve(job, folder)
         return
 
-    # What `Abrir.command` runs, and the reason that shortcut exists at all: it
+    # What `Open.command` runs, and the reason that shortcut exists at all: it
     # redraws the page from what is on disk and serves it, looking at no photo and
     # sending nothing. A plain run would retry every photo that has no `_edit` —
     # correct when you type it, a surprise when you double-click it, and the fal.ai
     # bill does not care which of the two it was.
     if args.page_only:
-        write_review(job, args.model, "sem run")
-        print("\nQuando estiver bom:\n  "
-              + paths.cmd(Path(__file__), "--approve", "--job", job.name))
-        serve_gate(job, args.serve, len(all_photos))
+        write_review(job, folder, args.model, "sem run")
+        print("\nQuando estiver bom:\n  " + paths.cmd("approve", n))
+        serve_gate(job, folder, args.serve, len(all_photos))
         return
 
     instructions: "dict[str, str]" = {}
     if args.rework:
-        marks, unknown = read_gate(job, required=True)
+        marks, unknown = read_gate(folder, required=True)
         if unknown:
             print(f"nota        {len(unknown)} linha(s) de {gate.NAME} não nomeiam "
-                  f"foto de {job.name} e foram ignoradas: {', '.join(unknown[:4])}")
+                  f"foto de {jobs.short(job)} e foram ignoradas: {', '.join(unknown[:4])}")
         back = [m for m in marks if m.back]
 
         # Only `+` lines: nothing is coming back. Say so and stop, rather than
@@ -336,8 +332,7 @@ def main() -> None:
                 "para voltar.\n       Um `+` é uma nota, não um pedido de "
                 "retoque; nada foi enviado e nada foi gravado.\n"
                 f"       Tire o `+` da(s) foto(s) que você quer refazer, ou "
-                f"aprove:\n         "
-                + paths.cmd(Path(__file__), "--approve", "--job", job.name))
+                f"aprove:\n         " + paths.cmd("approve", n))
 
         # Refuse BEFORE fold_gate() and before anything is sent. A photo marked
         # with no sentence has nothing to send — phase 3 IS the sentence — and
@@ -350,7 +345,7 @@ def main() -> None:
                 f"       {', '.join(silent[:8])}{' …' if len(silent) > 8 else ''}\n"
                 "       O que você escreve na caixa É a instrução inteira que a "
                 "fase 3 manda —\n       sem ela não há o que pedir. Abra "
-                f"{job.name}/{review.NAME}, escreva o porquê\n       de cada uma, "
+                f"{paths.rel(folder / review.NAME)}, escreva o porquê\n       de cada uma, "
                 "copie e cole de novo.\n\n"
                 "       Se você só quer outro sorteio com o prompt padrão, isso é "
                 "--redo,\n       que refaz a foto do zero a partir da original.")
@@ -372,7 +367,7 @@ def main() -> None:
         # acted on. Leaving them there was a dead end: the page pre-filled itself
         # with photos that had already been redone, and --approve refused forever
         # because the file still asked for a rework it had already had.
-        (job / gate.NAME).unlink(missing_ok=True)
+        (folder / gate.NAME).unlink(missing_ok=True)
 
     if args.rework:
         # An explicit list, not the skip rule: phase 3's input is the `_edit.jpg`
@@ -383,20 +378,19 @@ def main() -> None:
         skipped = 0
     else:
         photos = all_photos if args.redo else [
-            p for p in all_photos if not jobs.is_done(job, p, SUFFIX)]
+            p for p in all_photos if not jobs.is_done(folder, p, SUFFIX)]
         skipped = len(all_photos) - len(photos)
 
     if not photos:
-        print(f"{job.name}: as {len(all_photos)} foto(s) já têm resultado — "
+        print(f"{jobs.short(job)}: as {len(all_photos)} foto(s) já têm resultado — "
               "use --redo para rodá-las de novo")
-        write_review(job, args.model, "sem run")
-        print("\nQuando estiver bom:\n  "
-              + paths.cmd(Path(__file__), "--approve", "--job", job.name))
-        serve_gate(job, args.serve, len(all_photos))
+        write_review(job, folder, args.model, "sem run")
+        print("\nQuando estiver bom:\n  " + paths.cmd("approve", n))
+        serve_gate(job, folder, args.serve, len(all_photos))
         return
 
     workers = max(1, min(args.workers, len(photos)))
-    print(f"\n{job.name} · {'retoque' if args.rework else 'edição'} · "
+    print(f"\n{jobs.short(job)} · {'retoque' if args.rework else 'edição'} · "
           f"{len(photos)} foto(s)"
           f"{f' ({skipped} já prontas, puladas)' if skipped else ''}"
           f" · {workers} por vez · {args.model}")
@@ -429,39 +423,31 @@ def main() -> None:
     where = (f" ({billed['before']} antes do envio, {billed['after']} depois)"
              if tally["failed"] else "")
     summary = f"{tally['ok']} ok · {tally['failed']} falhas{where} · {wall}"
-    print(f"\n=== {job.name}: {summary} ({elapsed / len(photos):.1f}s por foto) ===")
+    print(f"\n=== {jobs.short(job)}: {summary} ({elapsed / len(photos):.1f}s por foto) ===")
 
-    phase = "retoque" if args.rework else "edição"
+    # The run's record is a block in the job's own `job.md`, which travels with
+    # the job and holds its whole history in order.
     jobs.log_run(job, [f"Phase: {'3 — retoque' if args.rework else '1 — edição'}",
-                        f"Model: `{args.model}`", f"Result: {summary}"])
-    # One ledger for the whole stage, and the phase rides in the **detail** — the
-    # event stays `run`. `ledger.EVENTS` is a closed set, identical in all four
-    # stages so that `grep '| run |' */ledger.md` means one thing everywhere; a
-    # stage-specific sixth word would be the drift it exists to prevent. Nor one
-    # ledger per phase: `grep -n "Job_0023" */ledger.md` is a job's life *in
-    # order*, which is the only reason the file exists.
-    ledger.append(paths.EDIT_DIR, job.name,
-                  f"run {gate.rounds_so_far(job, STAGE) + 1}", len(photos),
-                  f"{phase} · {summary} · `{args.model}`")
-    write_review(job, args.model, wall)
-    paths.notify(f"{job.name} — {'retoque' if args.rework else 'edição'}", summary)
+                       f"Model: `{args.model}`", f"Result: {summary}"])
+    write_review(job, folder, args.model, wall)
+    paths.notify(f"{jobs.short(job)} — {'retoque' if args.rework else 'edição'}", summary)
 
     if tally["failed"]:
         whole = jobs.failure_summary(errors)
         print(f"\naviso       {whole}" if whole else
               f"\n{tally['failed']} foto(s) falharam — rode de novo para tentar "
               "só essas.\nA página acima mostra as que deram certo.")
-        serve_gate(job, args.serve, len(all_photos))
+        serve_gate(job, folder, args.serve, len(all_photos))
         return
 
     print("\nOlhe a página, e mande de volta o que errou:\n"
           f"  marque, escreva o que mudar, e aperte 'Refazer as marcadas' —\n"
           "  ou, sem servidor: 'Copiar marcações', cole em "
-          f"{job.name}/{gate.NAME}, e\n  "
-          + paths.cmd(Path(__file__), "--rework", "--job", job.name)
+          f"{paths.rel(folder / gate.NAME)}, e\n  "
+          + paths.cmd("edit", n, "--rework")
           + "\n\nou aprove, que é a única coisa que move o trabalho adiante:\n  "
-          + paths.cmd(Path(__file__), "--approve", "--job", job.name))
-    serve_gate(job, args.serve, len(all_photos))
+          + paths.cmd("approve", n))
+    serve_gate(job, folder, args.serve, len(all_photos))
 
 
 if __name__ == "__main__":

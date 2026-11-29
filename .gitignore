@@ -13,33 +13,33 @@ __pycache__/
 # happens to be this folder. Nothing in this project reads or writes it.
 logs/
 
-# Photographs. Git is the undo button for the code and the docs, not a backup
-# for 4 GB of camera originals — that is Time Machine's job.
+# Photographs, and the jobs that hold them. Git is the undo button for the code
+# and the docs, not a backup for 4 GB of camera originals — that is Time
+# Machine's job. A job is a real client's property: its folder names an address,
+# and git history does not forget. And a job's stage is which of its folders
+# exist; committing that would make git a second, disagreeing source of truth.
+jobs/*
+inbox/*
+!inbox/.gitkeep
+
+# v1's code and data, frozen at the cutover.
+_legacy/
+
+# The double-click launcher beside each review page, one per page in flight. It
+# is written fresh every run, so there is nothing to preserve, and outside an
+# ignored folder it would show up as a mode-100755 file.
+Open.command
+
+# v1's data folders, until the cutover moves them into _legacy/. Nothing in v2
+# reads or writes these.
 0 - selection/*/source/
 0 - selection/*/_proxies/
 0 - selection/*/developed/
 0 - selection/drop/*
 !0 - selection/drop/.gitkeep
-
-# A shoot is a real client's property. The whole folder stays local — the
-# picks, the room labels and the contact sheet name an address, and git
-# history does not forget.
 0 - selection/WC-*/
-
-# The ledgers name the shoots they recorded. They are this install's operating
-# record, not code, and `_config/ledger.py` writes the header back on the first
-# run of a fresh clone.
 */ledger.md
-
-# The double-click launcher beside each review page, one per job or shoot in
-# flight. Job folders are already ignored whole; a non-WC shoot folder is not, so
-# without this it would show up there as a mode-100755 file. It is written fresh
-# every run, and the command inside it is relative and derives the project root
-# from its own location, so there is nothing machine-specific to preserve.
 Abrir.command
-
-# Jobs in flight, and the archive. A job's folder location is its status;
-# committing that would make git a second, disagreeing source of truth.
 1 - edit/Job_*/
 2 - marca dagua/Job_*/
 3 - completed/

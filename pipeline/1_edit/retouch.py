@@ -2,7 +2,7 @@
 """Phase 3 — one photo, one sentence the human wrote, no rules attached.
 
     ./_config/.venv/bin/python "pipeline/1_edit/retouch.py" \\
-        "1 - edit/Job_0023/SALA_01_0001.jpg" "põe a pessoa da janela de volta"
+        "jobs/Job_0029_Casa/1_edit/SALA_01_0001.jpg" "põe a pessoa da janela de volta"
 
 Normally driven by `pipeline/1_edit/batch.py --rework`, which reads the sentences out of
 `gate.txt`. The CLI above exists for trying one by hand.
@@ -34,7 +34,7 @@ asked of this photograph and when.
 
 **And it is read back twice.** `recorded_source_url()` takes the original's CDN URL
 out of phase 1's block; `history()` takes every retouch's sentence out of the blocks
-below it, so `review-edit.html` can show you what you asked next to what came back.
+below it, so the edit page can show you what you asked next to what came back.
 That makes the block a format with two readers, not just a record: change a row
 label here and change it in `history()` in the same commit.
 """
@@ -54,16 +54,19 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "shared"))
 import fal  # noqa: E402
-import ledger  # noqa: E402  — for cell(): a `|` in a sentence would end the row
+import gate  # noqa: E402  — for cell(): a `|` in a sentence would end the row
 import paths  # noqa: E402
 import jobs  # noqa: E402
 
 from PIL import Image  # noqa: E402
 
-PROMPT_PATH = paths.RETOQUE_DIR / "RETOUCH_PROMPT.md"
+PROMPT_PATH = paths.RETOUCH_PROMPT
 # Only where it begins its own line — the notes below it name it in backticks,
-# and a mention is not the marker. Same guard as `pipeline/1_edit/enhance.py`.
-PROMPT_END_MARKER = "===== END OF PROMPT"
+# and a mention is not the marker. Same guard as `pipeline/1_edit/enhance.py`,
+# and deliberately not the same marker: the two prompts sit in one folder, and
+# with one marker a wrong path would pass this guard and send the phase-1 prompt
+# along with a paid retouch.
+PROMPT_END_MARKER = "===== END OF RETOUCH FRAME"
 PROMPT_END_RE = re.compile(rf"^{re.escape(PROMPT_END_MARKER)}", re.M)
 
 DEFAULT_MODEL = fal.DEFAULT_MODEL
@@ -108,7 +111,7 @@ def history(log: "Path") -> "list[Round]":
     """Every retouch this photograph has had, oldest first, out of its own log.
 
     `[]` when the log has no retouch block, is missing, or is unreadable. This is
-    drawn on `review-edit.html` next to the photograph so you can check what you
+    drawn on the edit page next to the photograph so you can check what you
     asked against what came back — a page that refuses to render because one log
     was hand-edited would be worse than a page with a hole in it, so nothing in
     here raises.
@@ -312,7 +315,7 @@ def run(source: Path, edit: Path, instruction: str,
         # ends the row early. It was harmless while nothing read this back;
         # `history()` reads it back, so the sentence on the page would be the
         # sentence up to the first pipe. The prompt fence below stays verbatim.
-        f"| Instrução humana | {ledger.cell(instruction)} |",
+        f"| Instrução humana | {gate.cell(instruction)} |",
         f"| Imagem editada | `{edit.name}` · {edit_w}×{edit_h} "
         f"· {len(upload_bytes) / 1e6:.2f} MB |",
         f"| Original de referência | {original_url} · {how} |",
@@ -350,7 +353,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("photo", help="the SOURCE photo, e.g. "
-                                  "'1 - edit/Job_0023/SALA_01_0001.jpg'")
+                                  "'jobs/Job_0029_Casa/1_edit/SALA_01_0001.jpg'")
     ap.add_argument("instruction", help="what to change, in your own words")
     ap.add_argument("--model", default=DEFAULT_MODEL)
     args = ap.parse_args()

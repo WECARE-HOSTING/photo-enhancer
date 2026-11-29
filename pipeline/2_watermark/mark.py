@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Put the WeCare mark on one photo, in the corner, legible over whatever is there.
 
-    ./_config/.venv/bin/python "pipeline/2_watermark/mark.py" "<watermark job>/Job_0023/SALA_01_0001_edit.jpg"
+    ./_config/.venv/bin/python "pipeline/2_watermark/mark.py" "jobs/Job_0029_Casa/1_edit/SALA_01_0001_edit.jpg" --out /tmp/try
     ./_config/.venv/bin/python "pipeline/2_watermark/mark.py" <photo> --variant claro
 
 Reads `<name>_edit.jpg`, writes `<name>_final.jpg` beside it. The API's output is
@@ -101,6 +101,10 @@ JPEG_SUBSAMPLING = 0
 SUFFIX = "_final"
 SOURCE_SUFFIX = "_edit"
 VARIANTS = ("escuro", "claro")
+
+# One row per photo, one file per job, in its watermark folder — see
+# `batch.py`'s `write_record`.
+RECORD = "watermark.md"
 
 
 class MarcaError(Exception):
@@ -217,7 +221,7 @@ def render(img: Image.Image, art: Logo, lw: int, lh: int, m: int,
 def run(edit: Path, out_dir: "Path | None" = None, emit=print,
         variant: "str | None" = None, glow: "bool | None" = None,
         write: bool = True) -> dict:
-    """Mark one `_edit.jpg`. Returns the facts, for the job's `marca.md`.
+    """Mark one `_edit.jpg`. Returns the facts, for the job's `watermark.md`.
 
     Always reads the `_edit`, never a `_final` — so marking is idempotent and
     JPEG loss never accumulates, however many times it is redone.
@@ -225,7 +229,7 @@ def run(edit: Path, out_dir: "Path | None" = None, emit=print,
     `write=False` measures and decides without saving anything. That is how the
     gate page gets the numbers it prints beside each photo: measuring is
     deterministic and costs milliseconds, so the page never has to read
-    `marca.md` back. No script in this project reads a log to decide anything.
+    `watermark.md` back. No script in this project reads a log to decide anything.
     """
     edit = Path(edit)
     if not edit.exists():
@@ -233,8 +237,12 @@ def run(edit: Path, out_dir: "Path | None" = None, emit=print,
     if SUFFIX in edit.stem:
         fail(f"{edit.name} is already a result — mark the {SOURCE_SUFFIX} instead")
 
+    # Never created here, even with `write=False` — where a mark goes is a stage
+    # folder, and only `jobs.enter()` makes one of those. A missing one is
+    # refused before anything is measured.
     out_dir = Path(out_dir) if out_dir else edit.parent
-    out_dir.mkdir(parents=True, exist_ok=True)
+    if write and not out_dir.is_dir():
+        fail(f"no folder {paths.rel(out_dir)} to write the mark into")
 
     # Split, not endswith. With `NUM_IMAGES > 1` — which `enhance.py` documents as
     # the prompt-tuning setting — stage 1 writes `NAME_edit_1.jpg`, and an
@@ -302,8 +310,9 @@ def main() -> None:
                     help="force the ink instead of measuring for it")
     ap.add_argument("--glow", dest="glow", action="store_true", default=None)
     ap.add_argument("--no-glow", dest="glow", action="store_false")
-    ap.add_argument("--out", type=Path, help="write somewhere else (for trying "
-                                             "settings against an archived photo)")
+    ap.add_argument("--out", type=Path, help="write into this folder, which must "
+                                             "exist, instead of beside the photo "
+                                             "(for trying settings on a copy)")
     args = ap.parse_args()
 
     try:

@@ -1,6 +1,6 @@
 Image 1 is image 2 after a professional real estate listing enhancement. Everything that enhancement achieved stays. Image 2 is the original camera photograph of the same room, before editing — reference only, for recovering how a detail really looked. Apply the following instruction to image 1:
 
-===== END OF PROMPT — everything below is NOT sent to the model =====
+===== END OF RETOUCH FRAME — everything below is NOT sent to the model =====
 
 ## What this file is
 
@@ -43,6 +43,6 @@ by `retoque.py` rather than by a constant:
 | `image_size` | the `_edit`'s own dimensions | already ~2K at the source's ratio, so a retouch never changes the frame's proportion |
 
 **The marker line above is load-bearing.** `retoque.py` splits on
-`===== END OF PROMPT` and sends only what precedes it. If you edit this file, leave
+`===== END OF RETOUCH FRAME` and sends only what precedes it. If you edit this file, leave
 that line in place — the script fails loudly rather than sending these notes to the
 model as prompt text.

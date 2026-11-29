@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""`review-edit.html` — the gate between `1 - edit/` and the watermark stage.
+"""The edit stage's `review.html` — the gate between the edit and the watermark.
 
 Written by `batch.py` at the end of every run. Nothing runs this directly.
 
@@ -49,7 +49,7 @@ The one-click buttons are the served route and appear only there; opened from th
 disk the page says so in a band at the top and falls back to copy-and-paste.
 
 What this module *does* write beside the page are the two files that exist only in
-order to act on it: `gate.txt`, the paste target, and `Abrir.command`, which
+order to act on it: `gate.txt`, the paste target, and `Open.command`, which
 reopens the page served. Both are rewritten from scratch on every run, so neither
 can become a second source of truth able to disagree with the photographs.
 """
@@ -63,19 +63,20 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "shared"))
 import gate  # noqa: E402
+import jobs  # noqa: E402
 import paths  # noqa: E402
 
 # The one stage that imports across a sibling folder, and it goes through
-# paths.py like everything else — a literal "0 - selection" here would be the
-# sixth hardcoded stage path, in the file least likely to be grepped.
+# paths.py like everything else — a folder literal here would be the sixth
+# hardcoded stage path, in the file least likely to be grepped.
 sys.path.insert(0, str(paths.SELECTION_CODE_DIR))
 import rooms  # noqa: E402  — the single owner of NAME_RE
 
-sys.path.insert(0, str(paths.RETOQUE_DIR))
+sys.path.insert(0, str(paths.EDIT_CODE_DIR))
 import retouch  # noqa: E402  — history(): what was asked of each photograph
 
-NAME = "review-edit.html"
-STAGE = Path(__file__).resolve().parent.name
+NAME = gate.PAGE
+STAGE = "edit"          # its label in gate.md — never a folder name
 
 
 def parts(stem: str) -> "tuple[str, str]":
@@ -113,7 +114,7 @@ def merge(job: Path, logs: "dict[str, list]", rounds: "list") -> "dict[str, list
     photograph whose retouch *failed*, or one kept with a note, has no block
     there at all. `gate.md` (`rounds`) has a row for both. Pairing them by the
     sentence is exact: the same string is written to both files, through
-    `ledger.cell()` on each side.
+    `gate.cell()` on each side.
     """
     out: "dict[str, list[Ask]]" = {}
 
@@ -135,18 +136,21 @@ def merge(job: Path, logs: "dict[str, list]", rounds: "list") -> "dict[str, list
     return out
 
 
-def gather(job: Path, pairs: "list[tuple[Path, Path]]") -> "dict[str, list[Ask]]":
-    """`merge()` over a whole job. Kept here so `batch.py` stays one line."""
-    logs = {src.stem: retouch.history(job / f"{src.stem}_log.md")
+def gather(job: Path, folder: Path,
+           pairs: "list[tuple[Path, Path]]") -> "dict[str, list[Ask]]":
+    """`merge()` over a whole job: the logs in its edit folder, the rounds in its
+    `gate.md`. Kept here so `batch.py` stays one line."""
+    logs = {src.stem: retouch.history(folder / f"{src.stem}_log.md")
             for src, _ in pairs}
     return merge(job, logs, gate.passes(job, STAGE))
 
 
 def shelved_edit(job: Path, stem: str, asks: "list[Ask]") -> str:
-    """The newest `_edit_rN.jpg` for this photograph — the third pane.
+    """The newest `_edit_rN.jpg` for this photograph in the edit folder `job` —
+    the third pane.
 
     The log names it, but the disk is what can actually be displayed, so the
-    disk wins: `--approve` deletes these, and a log outlives the file it names.
+    disk wins: the approval deletes these, and a log outlives the file it names.
     """
     def number(p: Path) -> int:
         tail = p.stem.rsplit("_r", 1)[-1]
@@ -207,10 +211,11 @@ def asks_block(asks: "list[Ask]") -> str:
     return "".join(out) + "</div>"
 
 
-def write(job: Path, pairs: "list[tuple[Path, Path]]", model: str, wall: str,
-          missing: "list[str]", marks: "list | None" = None,
+def write(job: Path, folder: Path, pairs: "list[tuple[Path, Path]]", model: str,
+          wall: str, missing: "list[str]", marks: "list | None" = None,
           history: "dict[str, list[Ask]] | None" = None) -> Path:
-    """One page for the whole job. `pairs` is (source, edit), already on disk."""
+    """One page for the whole job, into its edit folder. `pairs` is (source,
+    edit), already on disk there."""
     rows: "list[str]" = []
     open_room = open_amb = None
     history = history or {}
@@ -232,7 +237,7 @@ def write(job: Path, pairs: "list[tuple[Path, Path]]", model: str, wall: str,
 
         asks = history.get(stem, [])
         a, b = gate.esc(src.name), gate.esc(edit.name)
-        c = gate.esc(shelved_edit(job, stem, asks))
+        c = gate.esc(shelved_edit(folder, stem, asks))
         # The pane between them only exists once a retouch has replaced an edit.
         # With it, "antes / depois" is the wrong pair of words — all three are a
         # before and an after of something.
@@ -275,18 +280,18 @@ def write(job: Path, pairs: "list[tuple[Path, Path]]", model: str, wall: str,
         warn = (f'<p class="warn"><b>{len(missing)} foto(s) sem resultado</b> e '
                 "portanto fora desta página: " + gate.esc(", ".join(missing[:8]))
                 + (" …" if len(missing) > 8 else "")
-                + ". Rode <code>batch.py</code> de novo para tentar só essas — "
+                + f". Rode <code>{gate.esc(paths.cmd('edit', jobs.number(job)))}</code> "
+                  "de novo para tentar só essas — "
                   "o trabalho não pode ser aprovado enquanto faltar uma.</p>")
 
-    here = Path(__file__).resolve().parent
-    approve = paths.cmd(here / "batch.py", "--approve", "--job", job.name)
+    approve = paths.cmd("approve", jobs.number(job))
     # The command that reopens this page with its buttons alive. One string, two
-    # users: the band the page shows under `file://`, and `Abrir.command`, which is
+    # users: the band the page shows under `file://`, and `Open.command`, which is
     # that band's one-click version — spelled once so the two cannot disagree.
-    reopen = paths.cmd(here / "batch.py", "--job", job.name, "--page-only")
-    gate.write_launcher(job, reopen)
+    reopen = paths.cmd("open", jobs.number(job))
+    gate.write_launcher(folder, reopen)
 
-    dest = job / NAME
+    dest = folder / NAME
     page = TEMPLATE.format(
         css=gate.BASE_CSS + OWN_CSS + gate.SERVE_CSS,
         # BASE_JS opens the lightbox from the clicked thumbnail; OWN_JS runs

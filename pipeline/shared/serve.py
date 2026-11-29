@@ -3,7 +3,7 @@
 next command.
 
     import serve
-    serve.run(root=job, page="review-edit.html", actions=..., title=job.name)
+    serve.run(root=folder, page="review.html", actions=..., title=job.name)
 
 Every gate in this pipeline used to end the same way: a button put text on your
 clipboard, you opened `picks.txt` or `gate.txt` by hand, pasted over it, saved,
@@ -24,15 +24,15 @@ a registry the stage script hands over at startup. There is no path from
 anything a browser sends to anything a shell sees. The filename written comes
 from `Action.writes`, never from the request.
 
-It binds `127.0.0.1` on a port the OS picks, mints a fresh token per run and
-requires it on every POST. Static GETs are open: they serve a folder you can
+It binds `$PE_HOST` (default `127.0.0.1`) on `$PE_PORT` (default: a port the OS
+picks), mints a fresh token per run and requires it on every POST. Static GETs are open: they serve a folder you can
 already read, and requiring a token there would mean a cookie, which is a
 failure mode bought for nothing.
 
 ## Two guards against a second server
 
-An action re-invokes the very script that is serving — `batch.py --rework` is
-launched by a `batch.py` that is sitting in `serve_forever()`. The child must
+An action re-invokes the very script that is serving — `./pe edit 29 --rework`
+runs the `batch.py` that is sitting in `serve_forever()`. The child must
 not serve as well, or you get a second port, a second browser tab, and a parent
 blocked forever on a pipe that will never close. So: the action passes
 `--no-serve`, **and** `enabled()` refuses when it finds `CHILD_ENV` in the
@@ -44,8 +44,8 @@ agent from hanging on a server it cannot see or stop. Do not remove that check.
 
 ## Who redraws the page
 
-The child does, exactly as it does from the terminal — `batch.py --rework` ends
-by calling `write_review()` like it always did. This module never learns how to
+The child does, exactly as it does from the terminal — `./pe edit 29 --rework`
+ends by calling `write_review()` like it always did. This module never learns how to
 build a page; when the child exits 0 it tells the browser to reload, and the
 same server hands over the file the child just wrote.
 """
@@ -71,11 +71,19 @@ import paths  # noqa: E402
 
 CHILD_ENV = "PHOTO_ENHANCER_CHILD"
 
-MAX_BODY = 4 * 1024 * 1024      # an ambientes.md for 300 photographs is ~60 KB
+MAX_BODY = 4 * 1024 * 1024      # a rooms.md for 300 photographs is ~60 KB
 MAX_LINES = 4000                # per run, kept so a reopened tab can catch up
 HEARTBEAT = 15.0                # seconds between SSE pings
 API = "/_gate/"                 # every endpoint lives under here, so a photo
                                 # named `state.jpg` can never collide with one
+
+# Where to listen. The defaults are this machine only and a port the OS picks;
+# the variables exist for the rare setup that needs a fixed address.
+HOST = os.environ.get("PE_HOST") or "127.0.0.1"
+try:
+    PORT = int(os.environ.get("PE_PORT") or 0)
+except ValueError:
+    sys.exit(f"error: PE_PORT must be a port number — got {os.environ['PE_PORT']!r}")
 
 
 @dataclass(frozen=True)
@@ -83,9 +91,9 @@ class Action:
     """One button. The registry of these is the whole vocabulary of a session."""
     name: str                           # what the browser sends, and all it sends
     label: str                          # what the button says
-    writes: str = ""                    # file written first; "" writes nothing
-    script: "Path | None" = None        # what to run; None runs nothing
+    verb: str = ""                      # the `./pe` verb to run; "" runs nothing
     args: "tuple[str, ...]" = ()
+    writes: str = ""                    # file written first; "" writes nothing
     outcome: str = "reload"             # "reload" | "ends_session" | "none"
     danger: str = ""                    # the extra line in the confirm dialog
     note: str = ""                      # one line of plain explanation
@@ -93,12 +101,13 @@ class Action:
     needs_clean: bool = False           # greyed out while anything is ticked
 
     def cmd(self) -> str:
-        """The command as you would type it — `paths.cmd` stays the only speller."""
-        return paths.cmd(self.script, *self.args) if self.script else ""
+        """The command as you would type it — `paths.cmd` stays the only speller,
+        and `paths.argv` turns the same verb and arguments into what runs."""
+        return paths.cmd(self.verb, *self.args) if self.verb else ""
 
     def as_json(self) -> dict:
         return {"name": self.name, "label": self.label, "writes": self.writes,
-                "cmd": self.cmd(), "outcome": self.outcome if self.script else "none",
+                "cmd": self.cmd(), "outcome": self.outcome if self.verb else "none",
                 "danger": self.danger, "note": self.note, "tone": self.tone,
                 "needsClean": self.needs_clean}
 
@@ -181,7 +190,7 @@ class Session:
     @property
     def url(self) -> str:
         port = self.httpd.server_address[1] if self.httpd else 0
-        return f"http://127.0.0.1:{port}/{self.page}?t={self.token}"
+        return f"http://{HOST}:{port}/{self.page}?t={self.token}"
 
     def state(self) -> dict:
         live = self.live
@@ -197,7 +206,7 @@ class Session:
     # ---- running a child
 
     def start(self, action: Action) -> Run:
-        """Spawn the action's script. Caller holds no lock; this takes it."""
+        """Spawn the action's command. Caller holds no lock; this takes it."""
         with self.lock:
             if self.live and not self.live.done.is_set():
                 raise RuntimeError(f"'{self.live.action}' ainda está rodando")
@@ -208,7 +217,7 @@ class Session:
             self.live = run
 
         env = {**os.environ, CHILD_ENV: "1", "PYTHONUNBUFFERED": "1"}
-        argv = [str(paths.VENV_PY_ABS), str(action.script), *action.args]
+        argv = paths.argv(action.verb, *action.args)
         try:
             run.proc = subprocess.Popen(
                 argv, cwd=str(paths.CODE_ROOT), env=env, text=True, bufsize=1,
@@ -291,7 +300,7 @@ class Session:
     # ---- the loop
 
     def serve(self, open_browser: bool = True) -> None:
-        self.httpd = _Server(("127.0.0.1", 0), _handler_for(self))
+        self.httpd = _Server((HOST, PORT), _handler_for(self))
 
         print(f"\npágina      {self.url}")
         print("            os botões dela gravam o arquivo e rodam o passo "
@@ -371,7 +380,7 @@ def _handler_for(session: Session):
                                           "terminal imprimiu, não uma antiga"})
                 return None
             origin = self.headers.get("Origin")
-            if origin and origin != f"http://127.0.0.1:{self.server.server_address[1]}":
+            if origin and origin != f"http://{HOST}:{self.server.server_address[1]}":
                 self._json(403, {"error": "origem inesperada"})
                 return None
             try:
@@ -540,7 +549,7 @@ def _handler_for(session: Session):
             problem = self._write(action, body)
             if problem:
                 return self._json(400, {"error": problem})
-            if not action.script:
+            if not action.verb:
                 return self._json(200, {"ok": True, "wrote": action.writes,
                                         "gen": session.gen})
             try:
@@ -586,19 +595,9 @@ def run(root: Path, page: str, actions: "dict[str, Action]", title: str = "",
 
 # ------------------------------------------------------------------ self-test
 
-DEMO_LINES = 8
-
-
-def _demo_child() -> None:
-    for i in range(1, DEMO_LINES + 1):
-        print(f"foto {i}/{DEMO_LINES}   trabalhando…")
-        time.sleep(0.7)
-    print("pronto")
-
-
 def _demo(folder: str) -> None:
-    """`serve.py <pasta>` — the module on its own, with a pretend action."""
-    here = Path(__file__).resolve()
+    """`serve.py <pasta>` — the module on its own. Its buttons run `./pe status`,
+    the one verb that is free and changes nothing."""
     root = Path(folder).resolve()
     page = next((p.name for p in sorted(root.glob("*.html"))), "")
     if not page:
@@ -606,20 +605,16 @@ def _demo(folder: str) -> None:
     actions = {
         "save": Action("save", "Salvar", writes="demo.txt",
                        outcome="none", note="grava demo.txt e mais nada"),
-        "echo": Action("echo", "Rodar (de mentira)", writes="demo.txt",
-                       script=here, args=("--demo-child",),
-                       danger="é de mentira, não gasta nada"),
-        "bye": Action("bye", "Encerrar", script=here, args=("--demo-child",),
-                      outcome="ends_session"),
+        "echo": Action("echo", "Rodar ./pe status", writes="demo.txt",
+                       verb="status", danger="só lê, não gasta nada"),
+        "bye": Action("bye", "Encerrar", verb="status", outcome="ends_session"),
     }
     Session(root, page, actions, title="demo", counts={"fotos": 0}).serve(
         open_browser="--quiet" not in sys.argv)
 
 
 if __name__ == "__main__":
-    if "--demo-child" in sys.argv:
-        _demo_child()
-    elif len(sys.argv) > 1:
+    if len(sys.argv) > 1:
         _demo(sys.argv[1])
     else:
         sys.exit(f"uso: {Path(__file__).name} <pasta com um .html>  "

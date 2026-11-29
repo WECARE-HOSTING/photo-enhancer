@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Turn a delivery into a shortlist you can actually look at.
 
-    ./_config/.venv/bin/python "pipeline/0_selection/cull.py" "0 - selection/Cobertura"
-    ./_config/.venv/bin/python "pipeline/0_selection/cull.py" "0 - selection/Cobertura" --workers 8
+    ./pe select 29                  # cull.py <job> --vision
+    ./pe select 29 --free           # cull.py <job> --no-classify
+    ./_config/.venv/bin/python "pipeline/0_selection/cull.py" 29 --workers 8
 
-Reads every file in the shoot's `source/`, writes a proxy for each, groups them
-into scenes, measures what the pixels say, and lays the result out as
-`review-selection.html` — a clickable contact sheet grouped by room, ranked within each
-room, that writes `picks.txt` for you.
+Reads every file in the job's `0_selection/source/`, writes a proxy for each into
+`0_selection/proxies/`, groups them into scenes, measures what the pixels say, and
+lays the result out as `review.html` — a clickable contact sheet grouped by room,
+ranked within each room, that writes `picks.txt` for you.
 
 Then it stops. **Choosing is yours** — this stage's whole job is to make 307
 files reviewable in ten minutes instead of two hours, not to decide for you.
@@ -52,13 +53,12 @@ import rooms  # noqa: E402
 import fal  # noqa: E402
 import gate  # noqa: E402
 import ingest  # noqa: E402
+import jobs  # noqa: E402
 import paths  # noqa: E402
 import serve  # noqa: E402
 from rooms import fold  # noqa: E402 — one owner for accent-insensitive keys
 
-# Where the shoots are, which is not always where this script is — see
-# `paths.py`, "Two roots". The script's own folder is `paths.SELECTION_CODE_DIR`.
-SELECTION_DIR = paths.SELECTION_DIR
+STAGE = "selection"     # its label in paths.STAGES and in gate.md — never a folder
 
 PHOTO_EXTS = ingest.RAW_EXTS | {
     ".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff", ".heic", ".heif"}
@@ -137,7 +137,7 @@ NUMBERED_FOLDER_RE = re.compile(r"^(?P<order>\d{1,2})_(?P<name>.+)$")
 # exactly what `enhance.py` does with `ENHANCE_PROMPT.md`. Nothing below is duplicated in
 # code: if the file is missing or malformed the run stops, rather than quietly
 # falling back to constants that would then disagree with the documentation.
-RULES_PATH = paths.SELETOR_DIR / "RULES.md"
+RULES_PATH = paths.RULES
 PROMPT_START = "===== VISION PROMPT"
 PROMPT_END = "===== END OF RULES"
 
@@ -232,7 +232,7 @@ def load_rules(path: "Path | None" = None) -> Rules:
                          "and the vision prompt all live there")
     raw = path.read_text(encoding="utf-8")
 
-    # A marker counts only where it begins its own line, the way `ambientes.py`
+    # A marker counts only where it begins its own line, the way `rooms.py`
     # finds its own. The notes at the foot of RULES.md name both markers in
     # backticks, so a plain `in` was still satisfied after a marker line had
     # been deleted — by the prose — and the cut then landed inside those notes.
@@ -393,7 +393,7 @@ class Scene:
 
     # *Which* room of that kind, when a model worked it out by looking. 1 means
     # "no opinion", never "explicitly the first" — see `group_rooms.sala_hint`,
-    # which is where this is read and where your own `ambientes.md` outranks it.
+    # which is where this is read and where your own `rooms.md` outranks it.
     sala_hint: int = 1
 
     # Filled by the vision pass, when it runs. `chosen` is what pre-ticks the
@@ -629,8 +629,11 @@ def _probe_quietly(path: Path) -> "ingest.Facts | None":
 
 
 def write_profile(job: Path, p: Profile) -> Path:
-    """Write `profile.md` — the delivery's own description of itself."""
-    L = [f"# {job.name} — delivery profile", "",
+    """Write `profile.md` — the delivery's own description of itself.
+
+    `job` here, as in every writer below, is the job's selection folder; the job
+    itself is its parent, and the title is the delivery's name from `job.md`."""
+    L = [f"# {jobs.delivery_name(job.parent)} — delivery profile", "",
          f"_Written by `pipeline/0_selection/cull.py`. Override with `--type`._", "",
          f"## Type {p.kind} — {p.label}", ""]
     L += [f"- {w}" for w in p.why]
@@ -968,7 +971,7 @@ def group_rooms(scenes: "list[Scene]", rules: Rules,
 
         Three sources, in that order of authority, and the order is the point:
 
-        1. **The `Sala` column of `ambientes.md`**, when its row still applies. You
+        1. **The `Sala` column of `rooms.md`**, when its row still applies. You
            wrote it, so nothing recomputes it.
         2. **`s.sala_hint`**, set by `split_ambientes` — the pass that looks at the
            bedrooms and says which are the same bedroom. It is the only source that
@@ -1170,7 +1173,7 @@ def write_contact_sheet(job: Path, groups: "list[RoomGroup]", prof: Profile,
     which is what this page is. It carries the catalogue `write_catalog` just
     wrote, **verbatim**, and the second copy button edits cells in that text
     rather than composing a document of its own. The markdown format therefore
-    still lives only in `ambientes.py`; a JS copy of it would go stale silently
+    still lives only in `rooms.py`; a JS copy of it would go stale silently
     the first time a column moved.
     """
     total_files = sum(len(s.frames) for g in groups for c in g.clusters for s in c)
@@ -1241,12 +1244,12 @@ def write_contact_sheet(job: Path, groups: "list[RoomGroup]", prof: Profile,
     # version of it beside the page. `--page-only` is what keeps a double-click
     # free: without it a reopen would ask the model about every photograph again,
     # one paid call each. See `gate.serve_note`.
-    reopen = paths.cmd(paths.SELECTION_CODE_DIR / "cull.py", rel(job), "--page-only")
+    reopen = paths.cmd("open", jobs.number(job.parent))
     gate.write_launcher(job, reopen)
 
-    dest = job / gate.PAGES["selection"]
+    dest = job / gate.PAGE
     page = TEMPLATE.format(
-        title=html.escape(job.name),
+        title=html.escape(jobs.delivery_name(job.parent)),
         stamp=datetime.now().strftime("%Y-%m-%d %H:%M"),
         kind=prof.kind, kind_label=html.escape(prof.label),
         files=total_files, scenes=total_scenes, angles=total_angles,
@@ -1258,6 +1261,8 @@ def write_contact_sheet(job: Path, groups: "list[RoomGroup]", prof: Profile,
         body="\n".join(rows),
         payload=payload,
         catalog_name=rooms.CATALOG_NAME,
+        recull_cmd=html.escape(paths.cmd("select", jobs.number(job.parent), "--free")),
+        develop_cmd=html.escape(paths.cmd("develop", jobs.number(job.parent))),
         # Injected, never pasted in: this template doubles every literal CSS
         # brace for `.format()`, and gate.py's stylesheets do not.
         serve_css=gate.SERVE_CSS,
@@ -1448,8 +1453,8 @@ it when the picture disagrees, or when one room turns out to be two. Two bedroom
 that photograph alike are only told apart here, by looking at them together, so
 <code>+ novo QUARTO</code> gives the second one its own number, its own quota and
 its own <code>QUARTO_02_NNNN.jpg</code>. Then copy
-<code>{catalog_name}</code>, paste it over the file beside this one, and re-run
-<code>cull.py --no-classify</code> — free, and it re-cuts the quota for the rooms
+<code>{catalog_name}</code>, paste it over the file beside this one, and run
+<code>{recull_cmd}</code> — free, and it re-cuts the quota for the rooms
 you just created.</p>
 {srv_note}
 {note}
@@ -1465,7 +1470,7 @@ you just created.</p>
   {srv_bar}
   <span id="over"></span>
   <span id="hint">Paste into <code>picks.txt</code> beside this file, then run
-  <code>develop.py</code></span>
+  <code>{develop_cmd}</code></span>
 </div>
 
 <script type="application/json" id="payload">{payload}</script>
@@ -1563,13 +1568,13 @@ function copyOut(text, btn, done, back) {{
 /* ---------------------------------------------------------------- the rooms
 
    Reassigning a photograph is the one correction that cannot be made anywhere
-   else: `ambientes.md` can say a photograph is a QUARTO, but only looking at the
+   else: `rooms.md` can say a photograph is a QUARTO, but only looking at the
    pictures together tells you *which* QUARTO, and this is the only place they
    are side by side.
 
    The page cannot write the file, same as picks.txt. What it emits instead is
    the catalogue it was handed, with the changed cells rewritten in place — never
-   a document composed here. `ambientes.py` owns that format and a second copy of
+   a document composed here. `rooms.py` owns that format and a second copy of
    it in JS would go stale the first time a column moved.                      */
 
 const PAY = JSON.parse(document.getElementById('payload').textContent);
@@ -1710,22 +1715,20 @@ function srvSummary(name) {{
 
 # ----------------------------------------------------------------------- main
 
-def find_shoot(arg: str) -> Path:
-    job = Path(arg)
-    if not job.is_absolute():
-        job = (paths.DATA_ROOT / arg) if (paths.DATA_ROOT / arg).exists() \
-            else (SELECTION_DIR / arg)
-    if not job.is_dir():
-        sys.exit(f"error: no such shoot folder: {arg}")
-    if not (job / "source").is_dir():
-        sys.exit(f"error: {rel(job)} has no source/ — run fetch.py first")
-    return job
+def find_shoot(arg: str) -> "tuple[Path, Path]":
+    """The job a person named, and its selection folder."""
+    job = jobs.resolve(arg)
+    sel = paths.stage_dir(job, STAGE)
+    if not (sel / "source").is_dir():
+        sys.exit(f"error: {job.name} has no {paths.STAGE_FOLDERS[STAGE]}/source/ — "
+                 "nothing was fetched into it")
+    return job, sel
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("shoot", help="the shoot folder, e.g. '0 - selection/Cobertura'")
+    ap.add_argument("job", help="the job: 29, Job_0029 or its folder's name")
     ap.add_argument("--workers", type=int, default=WORKERS,
                     help=f"files read at once (default {WORKERS})")
     ap.add_argument("--redo", action="store_true",
@@ -1759,7 +1762,7 @@ def main() -> None:
                          "passes, so a child never opens a second one")
     args = ap.parse_args()
 
-    # What `Abrir.command` runs. Neither of these is a suggestion: stage 0 spends
+    # What `Open.command` runs. Neither of these is a suggestion: stage 0 spends
     # money one photograph at a time, so a double-click that re-asked the model
     # about every photograph would bill a whole delivery for a gesture. This flag
     # exists so the shortcut can only ever redraw and serve.
@@ -1776,9 +1779,11 @@ def main() -> None:
     except rooms.AmbientesError as e:
         sys.exit(f"error: {e}")
 
-    job = find_shoot(args.shoot)
+    root, job = find_shoot(args.job)
+    jobs.require_stage(root, STAGE)
+    name = jobs.delivery_name(root)
     source = job / "source"
-    proxies = job / "_proxies"
+    proxies = job / "proxies"
 
     photos = sorted(p for p in source.rglob("*")
                     if p.is_file() and p.suffix.lower() in PHOTO_EXTS)
@@ -1797,7 +1802,7 @@ def main() -> None:
         prof.kind = args.type
     write_profile(job, prof)
 
-    print(f"\n{job.name} · {len(photos)} file(s) · "
+    print(f"\n{name} · {len(photos)} file(s) · "
           f"profiled in {time.time() - t_profile:.1f}s")
     print(f"type        {prof.kind} — {prof.label}")
     for w in prof.why:
@@ -1904,7 +1909,7 @@ def main() -> None:
     # The filename every picked photograph is delivered under is settled here, and
     # only here. Three sources, in order of authority, each overriding the one
     # before it: the photographer's label, the model's look at the pixels, and your
-    # own edits in `ambientes.md`.
+    # own edits in `rooms.md`.
     # Type C is the case where the label is not evidence: camera filenames, and a
     # folder named after the job rather than the room. Taking it anyway hands the
     # classifier a premise instead of a question — it then verifies one room for
@@ -1940,7 +1945,7 @@ def main() -> None:
         verified, ambiente_note = False, (
             "The room names were <b>not verified against the pictures</b> "
             "(<code>--no-classify</code>), so they are "
-            + (f"the {kept} answer(s) already in <code>ambientes.md</code>."
+            + (f"the {kept} answer(s) already in <code>{rooms.CATALOG_NAME}</code>."
                if kept else "whatever the filenames said."))
     else:
         verified, ambiente_note = classify_rooms(job, provisional, vocab,
@@ -2130,35 +2135,37 @@ def main() -> None:
     print(f"proxies     {rel(proxies)}")
     print(f"sheet       {rel(sheet)}   ({elapsed:.0f}s)")
     print(f"\nOpen it:  open \"{sheet}\"")
-    print("Then tick, copy picks.txt into the shoot folder, and run:\n"
-          f'  ./_config/.venv/bin/python "pipeline/0_selection/develop.py" "{rel(job)}"')
+    print(f"Then tick, save {gate.PICKS} from the page, and run:\n"
+          f"  {paths.cmd('develop', jobs.number(root))}")
     serve_gate(job, args.serve, len(scenes))
 
 
 def gate_actions(job: Path) -> "dict[str, serve.Action]":
-    """The buttons `review-selection.html` gets when a server is behind it.
+    """The buttons the contact sheet gets when a server is behind it.
 
     Each writes the file the matching clipboard button copies, and then runs the
     command the printed next-step names. `--no-serve` on the one that re-invokes
     this script, so the child does not open a second server on top of this one.
     """
-    me = Path(__file__).resolve()
+    n = str(jobs.number(job.parent))
     return {a.name: a for a in (
         serve.Action("save_picks", "Salvar picks.txt", writes="picks.txt",
                      note="grava as escolhas e para aí"),
         serve.Action("save_ambientes", f"Salvar {rooms.CATALOG_NAME}",
                      writes=rooms.CATALOG_NAME,
                      note="grava as correções de cômodo e para aí"),
-        # `--no-classify` is what keeps this button free. Without it cull.py
-        # asks the pictures about every photograph, one paid call each.
+        # `--free` is what keeps this button free: `cull.py --no-classify`.
+        # Without it cull.py asks the pictures about every photograph, one paid
+        # call each.
         serve.Action("recull", "Salvar e re-cortar", writes=rooms.CATALOG_NAME,
-                     script=me, args=(rel(job), "--no-classify", "--no-serve"),
+                     verb="select", args=(n, "--free", "--no-serve"),
                      note="re-agrupa e re-corta a cota com os cômodos que você "
                           "corrigiu — de graça, não pergunta nada ao modelo"),
         serve.Action("develop", "Revelar o trabalho", writes="picks.txt",
-                     script=me.parent / "develop.py", args=(rel(job),),
+                     verb="develop", args=(n,),
                      tone="go", outcome="ends_session",
-                     note="cria o Job_NNNN em 1 - edit/ com as fotos escolhidas"),
+                     note=f"cria {paths.STAGE_FOLDERS['edit']}/ neste trabalho com "
+                          "as fotos escolhidas"),
     )}
 
 
@@ -2166,8 +2173,8 @@ def serve_gate(job: Path, allowed: bool, scenes: int) -> None:
     """Hand the contact sheet to a local server, and wait there until Ctrl-C."""
     if not serve.enabled(allowed):
         return
-    serve.run(root=job, page=gate.PAGES["selection"], actions=gate_actions(job),
-              title=job.name, counts={"cenas": scenes})
+    serve.run(root=job, page=gate.PAGE, actions=gate_actions(job),
+              title=jobs.delivery_name(job.parent), counts={"cenas": scenes})
 
 
 def name_rooms(scenes: "list[Scene]", vocab: "rooms.Vocabulary") -> int:
@@ -2188,7 +2195,7 @@ def name_rooms(scenes: "list[Scene]", vocab: "rooms.Vocabulary") -> int:
 
 
 def apply_catalog(scenes: "list[Scene]", prior: dict, only_edited: bool) -> int:
-    """Put `ambientes.md`'s answers back onto the scenes. Returns how many landed.
+    """Put `rooms.md`'s answers back onto the scenes. Returns how many landed.
 
     Two callers wanting two different things out of the same file, which is why
     the flag is here rather than two functions:
@@ -2226,7 +2233,7 @@ def apply_picks(scenes: "list[Scene]", shoot: Path) -> int:
     """Pre-tick the sheet from `picks.txt`, if there is one. Returns how many.
 
     Until this existed, reopening the contact sheet — the free re-run, or
-    `Abrir.command` — came back with nothing ticked while 63 lines of `picks.txt`
+    `Open.command` — came back with nothing ticked while 63 lines of `picks.txt`
     sat untouched beside it. Fixing one room's name therefore cost you the whole
     selection, which is the kind of price that stops anyone from fixing anything.
 
@@ -2265,7 +2272,7 @@ def classify_rooms(job: Path, groups: "list[RoomGroup]",
     which is the answer that was right most of the time anyway — this pass is a
     check on the photographer's labelling, not a replacement for it.
 
-    Your own corrections in `ambientes.md` outrank both, and a room already marked
+    Your own corrections in `rooms.md` outrank both, and a room already marked
     `manual` there is not sent to the model at all — it was settled by a person, and
     paying to have it second-guessed every run would be waste as well as an
     invitation to undo the fix.
@@ -2473,7 +2480,7 @@ def split_ambientes(scenes: "list[Scene]", vocab: "rooms.Vocabulary",
     further apart than two different rooms furnished from the same shop.
 
     Only ambientes with something to decide are sent — two or more photographs, and
-    at least one of them not already settled in `ambientes.md`. A delivery you have
+    at least one of them not already settled in `rooms.md`. A delivery you have
     already split costs nothing to re-run, which is the same bargain
     `classify_rooms` strikes with `settled` above.
     """
@@ -2490,7 +2497,7 @@ def split_ambientes(scenes: "list[Scene]", vocab: "rooms.Vocabulary",
             by_ambiente[(s.area or "", s.ambiente)].append(s)
 
     def settled(s: "Scene") -> bool:
-        """True when `ambientes.md` already answers this photograph's room number."""
+        """True when `rooms.md` already answers this photograph's room number."""
         row = next((prior[k] for k in
                     (rooms.fold_name(f.path.name) for f in s.frames)
                     if k in prior), None)
@@ -2551,7 +2558,10 @@ def split_ambientes(scenes: "list[Scene]", vocab: "rooms.Vocabulary",
           f"{time.time() - t0:.0f}s")
     if not found:
         return ""
-    which = ", ".join(f"{sp.ambiente} ×{len(sp.rooms)}" for sp in splits
+    # Sorted: `splits` is in thread-completion order, and a page whose text
+    # changes between two runs on the same delivery is one nobody can diff.
+    which = ", ".join(f"{sp.ambiente} ×{len(sp.rooms)}"
+                      for sp in sorted(splits, key=lambda sp: sp.ambiente)
                       if sp.ok and len(sp.rooms) > 1)
     return (f"Told apart as separate rooms of the same kind: <b>{html.escape(which)}</b>. "
             "If two of them are really one room, or one is really two, change "
@@ -2662,7 +2672,7 @@ def run_vision(job: Path, groups: "list[RoomGroup]", rules: Rules,
 
 def write_catalog(job: Path, groups: "list[RoomGroup]",
                   vocab: "rooms.Vocabulary", verified: bool) -> Path:
-    """`ambientes.md` — what room every file is of, and where that answer came from.
+    """`rooms.md` — what room every file is of, and where that answer came from.
 
     Written in walkthrough order, one row per source file rather than per scene, so
     a bracket's five frames are each accounted for and any one of them can carry a
@@ -2683,7 +2693,8 @@ def write_catalog(job: Path, groups: "list[RoomGroup]",
                         source=s.ambiente_source or "none",
                         note=s.ambiente_note))
     dest = rooms.write_catalog(job, rows, vocab.fingerprint, verified,
-                                   datetime.now().strftime("%Y-%m-%d %H:%M"))
+                               datetime.now().strftime("%Y-%m-%d %H:%M"),
+                               jobs.delivery_name(job.parent))
     print(f"ambientes   {rel(dest)}")
     return dest
 
@@ -2698,7 +2709,7 @@ def write_selection(job: Path, groups: "list[RoomGroup]", rules: Rules,
     later when a listing underperforms.
     """
     total = sum(len(v.picks) for v in verdicts.values() if v.ok)
-    L = [f"# {job.name} — selection", "",
+    L = [f"# {jobs.delivery_name(job.parent)} — selection", "",
          f"_{total} photo(s) proposed by `{model}` against "
          f"`pipeline/0_selection/RULES.md` `#{rules.fingerprint}`. "
          "Edit freely — this file is a record, not a lock._", "",

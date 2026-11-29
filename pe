@@ -1,0 +1,14 @@
+#!/bin/sh
+# pe — the one command line for the whole pipeline. `./pe -h` lists the verbs.
+#
+# Runs pipeline/shared/cli.py with the project's own interpreter, both found from
+# this file's own location, so it works from any folder. It does not cd: a
+# relative path you type — a delivery folder, a zip — means what it says from
+# where you typed it, and cli.py makes it absolute before anything runs.
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P) || exit 1
+py="$here/_config/.venv/bin/python"
+if [ ! -x "$py" ]; then
+  echo "error: no Python at $py — create the venv from _config/requirements.txt" >&2
+  exit 1
+fi
+exec "$py" "$here/pipeline/shared/cli.py" "$@"

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Phase 1 — every photo through fal.ai with the one fixed prompt in ENHANCE_PROMPT.md.
 
-    ./_config/.venv/bin/python "pipeline/1_edit/enhance.py" "1 - edit/Job_0023/SALA_01_0001.jpg"
+    ./_config/.venv/bin/python "pipeline/1_edit/enhance.py" "jobs/Job_0029_Casa/1_edit/SALA_01_0001.jpg"
 
 Same prompt, every photo. No per-photo analysis or per-photo prompt file:
 the model reads the attached source image itself; ENHANCE_PROMPT.md just tells it
@@ -51,7 +51,7 @@ import paths  # noqa: E402
 
 from PIL import Image  # noqa: E402
 
-PROMPT_PATH = paths.EDICAO_DIR / "ENHANCE_PROMPT.md"
+PROMPT_PATH = paths.ENHANCE_PROMPT
 
 # Everything in ENHANCE_PROMPT.md from this marker onward is reference documentation
 # (the fal.ai request settings table) — not sent to the model as prompt text.
@@ -210,8 +210,9 @@ def run(photo: Path, model: str = DEFAULT_MODEL,
     Raises EnhanceError on failure.
 
     Results land in `out_dir`, which defaults to the photo's own folder — for
-    a job that means `Job_NNNN/` gets the source, the enhanced image, and the
-    log side by side.
+    a job that means its `1_edit/` gets the source, the enhanced image, and the
+    log side by side. The folder must exist: nothing here creates one, and a
+    missing one is refused before anything is uploaded or billed.
 
     Used by the CLI below and by `pipeline/1_edit/batch.py`. `emit` collects this
     photo's progress lines — batch.py hands it a per-photo buffer so parallel
@@ -228,6 +229,8 @@ def run(photo: Path, model: str = DEFAULT_MODEL,
         fail(f"no such photo: {photo}")
 
     out_dir = out_dir or photo.parent
+    if not out_dir.is_dir():
+        fail(f"no folder {paths.rel(out_dir)} to save the result into")
     stem = photo.stem
     prompt, prompt_id = load_prompt()
 
@@ -270,8 +273,6 @@ def run(photo: Path, model: str = DEFAULT_MODEL,
     images = result.get("images") or []
     if not images:
         fail(f"no image in response: {json.dumps(result)[:500]}", phase="after")
-
-    out_dir.mkdir(parents=True, exist_ok=True)
 
     # The result is the source's name with `_edit` on the end, and that is the
     # whole rule. A re-run overwrites it: one photo has one current edit, and the
@@ -330,7 +331,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("photo", nargs="?",
                     help="source photo, e.g. "
-                         "'1 - edit/Job_0023/SALA_01_0001.jpg'")
+                         "'jobs/Job_0029_Casa/1_edit/SALA_01_0001.jpg'")
     ap.add_argument("--model", default=DEFAULT_MODEL)
     ap.add_argument("--check", action="store_true",
                     help="audit ENHANCE_PROMPT.md for self-contradictions; no photo, no cost")

@@ -7,9 +7,9 @@
 This module owns one thing: **what a photo is called.** The vocabulary lives in
 `../pipeline/0_selection/ROOMS.md`, read fresh on every run; this file turns a
 photographer's free text into a slug from that list, numbers the rooms, and reads
-and writes the per-shoot catalogue `ambientes.md`.
+and writes the per-job catalogue `rooms.md`, in the job's `0_selection/`.
 
-The name it produces travels untouched from here to `3 - completed/`:
+The name it produces travels untouched from here to `3_delivery/`:
 
     AMBIENTE _ NN _ NNNN .jpg           QUARTO_02_0001.jpg
     AMBIENTE _ NN _ NNNN _edit .jpg     QUARTO_02_0001_edit.jpg
@@ -34,7 +34,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "shared"))
 import paths  # noqa: E402
 
-AMBIENTES_PATH = paths.SELETOR_DIR / "ROOMS.md"
+AMBIENTES_PATH = paths.ROOMS_VOCAB
 
 # Three prompts, three questions, three blocks. Each runs from its own marker to
 # the next one in this list; the last runs to PROMPT_END.
@@ -66,7 +66,7 @@ NAME_RE = re.compile(r"^(?P<ambiente>[A-Z][A-Z_]*)_(?P<sala>\d{2})_(?P<n>\d{4})$
 #     grep -rn "NAME_RE" --include=*.py .
 
 UNKNOWN = "NAO_IDENTIFICADO"
-CATALOG_NAME = "ambientes.md"
+CATALOG_NAME = "rooms.md"
 
 # Suffixes a result carries, longest first so `_edit_1` is tried before `_edit`.
 # Kept in step with `pipeline/shared/jobs.py`'s RESULT_MARKERS: a stem this fails to
@@ -376,7 +376,7 @@ def number_rooms(groups: "list") -> None:
 
 @dataclass
 class Row:
-    """One photo in a shoot's `ambientes.md`."""
+    """One photo in a job's `rooms.md`."""
     ambiente: str       # the answer in force — the column you edit
     visto: str          # what the last run's check actually saw
     sala: int
@@ -400,7 +400,7 @@ class Row:
         return bool(self.visto) and self.ambiente != self.visto
 
 
-HEADER = """# {shoot} — Ambientes
+HEADER = """# {delivery} — Ambientes
 
 _Written by `pipeline/0_selection/cull.py` on {stamp}. Vocabulary `ROOMS.md` \
 `#{fingerprint}`._
@@ -411,7 +411,7 @@ The name each picked photo is delivered under is built from this: `SALA` + room
 
 **`Ambiente` and `Sala` are yours to correct.** Edit either, re-run `cull.py`, and
 your value wins. Easier than editing this file by hand: change the room under a
-photograph in `review-selection.html` and press **Copy ambientes.md**, which hands you this
+photograph in `review.html` and press **Copy rooms.md**, which hands you this
 whole file with the changed cells already rewritten — paste it back over this one.
 
 - `Ambiente` is *what kind of room* it is. Correcting it turns `Origem` to
@@ -450,8 +450,9 @@ were. `develop.py` assigns it.
 
 
 def write_catalog(shoot: Path, rows: "list[Row]", fingerprint: str,
-                  verified: bool, stamp: str) -> Path:
-    """Write `<shoot>/ambientes.md`. Returns the path."""
+                  verified: bool, stamp: str, delivery: str) -> Path:
+    """Write `rooms.md` into the selection folder `shoot`, titled with the
+    delivery's name. Returns the path."""
     counts: "dict[str, int]" = {}
     for r in rows:
         counts[r.source] = counts.get(r.source, 0) + 1
@@ -473,7 +474,7 @@ def write_catalog(shoot: Path, rows: "list[Row]", fingerprint: str,
     def line(cells: "list[str]") -> str:
         return "| " + " | ".join(c.ljust(w) for c, w in zip(cells, width)) + " |"
 
-    lines = [HEADER.format(shoot=shoot.name, stamp=stamp,
+    lines = [HEADER.format(delivery=delivery, stamp=stamp,
                            fingerprint=fingerprint, summary=summary), "",
              line(head), "|" + "|".join("-" * (w + 2) for w in width) + "|"]
     lines += [line(b) for b in body]
@@ -485,7 +486,8 @@ def write_catalog(shoot: Path, rows: "list[Row]", fingerprint: str,
 
 
 def read_catalog(shoot: Path) -> "dict[str, Row]":
-    """Read `<shoot>/ambientes.md` back, keyed by `fold_name` of the filename.
+    """Read the selection folder's `rooms.md` back, keyed by `fold_name` of the
+    filename.
 
     Returns `{}` when there is no catalogue yet — the first run has nothing to
     honour. Rows whose `Ambiente` cannot be a slug are dropped with the rest of

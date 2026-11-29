@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Read one delivered file cheaply: a proxy, its EXIF facts, and its geometry.
 
-    ./_config/.venv/bin/python "pipeline/0_selection/ingest.py" "0 - selection/Casa Nirvana/source/DSC_0142.NEF"
+    ./_config/.venv/bin/python "pipeline/0_selection/ingest.py" DSC_0142.NEF --proxy-dir /tmp/proxies
 
 Used by `cull.py` on every file in a delivery, and standalone to see what one
 file measures. Nothing here judges a photo or writes into the delivery except
@@ -212,7 +212,9 @@ def write_proxy(im: Image.Image, dest: Path) -> Image.Image:
     """Save the judging-size copy and return it (already oriented)."""
     small = im.copy()
     small.thumbnail((PROXY_LONG_EDGE, PROXY_LONG_EDGE), Image.LANCZOS)
-    dest.parent.mkdir(parents=True, exist_ok=True)
+    # One level only: the proxies folder sits inside a stage folder that must
+    # already exist, and creating that would fake a job's stage.
+    dest.parent.mkdir(exist_ok=True)
     small.save(dest, "JPEG", quality=PROXY_QUALITY, optimize=True)
     return small
 
@@ -437,8 +439,12 @@ def probe(photo: Path) -> Facts:
     return facts
 
 
-def read(photo: Path, proxy_dir: "Path | None" = None) -> Facts:
-    """Everything cheap about one file. Raises IngestError if it can't be read."""
+def read(photo: Path, proxy_dir: Path) -> Facts:
+    """Everything cheap about one file. Raises IngestError if it can't be read.
+
+    `proxy_dir` is always named by the caller — for a job, its
+    `0_selection/proxies/`. Guessing it from the photo's own folder would put the
+    proxies wherever the delivery's tree happened to nest them."""
     facts = Facts(path=photo, bytes_on_disk=photo.stat().st_size,
                   is_raw=photo.suffix.lower() in RAW_EXTS)
 
@@ -453,8 +459,7 @@ def read(photo: Path, proxy_dir: "Path | None" = None) -> Facts:
     facts.orientation_applied = im.size != before
     facts.width, facts.height = im.size
 
-    proxy_dir = proxy_dir or (photo.parent.parent / "_proxies")
-    facts.proxy = proxy_dir / f"{photo.stem}.jpg"
+    facts.proxy = Path(proxy_dir) / f"{photo.stem}.jpg"
     small = write_proxy(im, facts.proxy)
     im.close()
 
@@ -509,8 +514,9 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("photo", help="one delivered file (raw or jpeg)")
-    ap.add_argument("--proxy-dir", type=Path,
-                    help="where to write the proxy (default: ../_proxies/)")
+    ap.add_argument("--proxy-dir", type=Path, required=True,
+                    help="where to write the proxy, a folder that exists or whose "
+                         "parent does")
     args = ap.parse_args()
 
     photo = Path(args.photo)

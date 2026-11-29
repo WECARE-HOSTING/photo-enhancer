@@ -1,117 +1,506 @@
 #!/usr/bin/env python3
-"""What `pipeline/1_edit/batch.py` and `pipeline/2_watermark/batch.py` both need.
+"""The job: its number, its folder, its stage, and the bookkeeping every stage shares.
 
     import jobs
-    job = jobs.find_job(paths.EDIT_DIR, args.job)
-    todo = [p for p in jobs.photos_in(job) if not jobs.is_done(job, p, "_edit")]
+    job = jobs.resolve("29")                 # jobs/Job_0029_WC-00660-Casa-MAD-Alter
+    jobs.require_stage(job, "edit")
+    folder = paths.stage_dir(job, "edit")
+    todo = [p for p in jobs.photos_in(folder) if not jobs.is_done(folder, p, "_edit")]
 
-Shared **functions**, deliberately not a framework. The two callers look alike
-but differ where it matters: stage 1 is network-bound, billed and
-non-deterministic and wants threads; stage 2 is CPU-bound, free and
-deterministic. A `Stage(worker=..., pool=...)` object would have to parameterise
-that difference and would stop being simpler than the two `main()`s it replaced.
-So each stage keeps its own `main()`, its own pool and its own printing, and
-borrows the job bookkeeping from here.
+**A job is born at intake and never moves.** `fetch.py` calls `create()` the
+moment a delivery has arrived, so the photographer's files live inside the job
+from the first minute, and every stage after that reads the previous stage's
+folder and writes its own. **The stage is the highest-numbered stage folder that
+exists inside the job** — `stage_of()` — and nothing else records it: no status
+file, no column to keep in step. That is why `enter()` is the only thing that may
+create a stage folder, and why a stage script calls `require_stage()` before it
+touches anything.
+
+`job.md` at the root is the job's card and its whole history: the header
+`create()` writes, then one block per thing that happened, appended by `log()`
+and never rewritten. Its `**Delivery:**` line is the only one any script parses.
+`jobs/index.md` is generated from the folders by `write_index()`.
+
+## The photo helpers
+
+Shared **functions**, deliberately not a framework. The two batch stages look
+alike but differ where it matters: the edit is network-bound, billed and
+non-deterministic and wants threads; the watermark is CPU-bound, free and
+deterministic. So each keeps its own `main()`, its own pool and its own printing,
+and borrows the bookkeeping from here — each helper takes the stage folder it
+should look in.
 
 **Rejecting a photo means deleting its result** — `is_done()` asks the filesystem
 whether the file exists, `drop_results()` deletes the rejected ones, and the
 ordinary skip rule re-runs exactly those. No retry list, no state file, nothing
-that can disagree with the disk. That is how stage 2 works, and how stage 1's
-phase 1 works.
+that can disagree with the disk.
 
-**Stage 1's phase 3 is the exception, and it has to be.** A retouch *edits the
+**The retouch is the exception, and it has to be.** A retouch *edits the
 `_edit.jpg`* — the result is the input, so deleting it would destroy what the run
-needs. So `pipeline/1_edit/batch.py --rework` passes an explicit list of stems instead of
-leaning on the skip rule, and `shelve_result()` renames the old result aside rather
-than dropping it. Read `pipeline/1_edit/RETOUCH_NOTES.md` before assuming the delete
-rule is universal.
+needs. So `pipeline/1_edit/batch.py --rework` passes an explicit list of stems
+instead of leaning on the skip rule, and `shelve_result()` renames the old result
+aside rather than dropping it. Read `pipeline/1_edit/RETOUCH_NOTES.md` before
+assuming the delete rule is universal.
 """
 
 from __future__ import annotations
 
+import os
 import re
-import shutil
 import sys
+import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import ledger  # noqa: E402
+import gate  # noqa: E402
 import paths  # noqa: E402
 
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
-JOB_RE = re.compile(r"^Job_(\d+)$")
+
+# What a delivery counts as a photograph — the same sets `fetch.py` counts with,
+# here only to say how many camera files a job holds.
+CAMERA_EXTS = IMAGE_EXTS | {
+    ".tif", ".tiff", ".heic", ".heif",
+    ".nef", ".nrw", ".cr2", ".cr3", ".crw", ".arw", ".srf", ".sr2", ".raf",
+    ".orf", ".rw2", ".pef", ".dng", ".srw", ".3fr", ".fff", ".iiq", ".erf",
+    ".mos", ".mrw", ".x3f",
+}
+
+JOB_RE = re.compile(r"^Job_(\d{4,})_(.+)$")
+JOB_MD = "job.md"
+
+# The last job number v1 minted. v2 counts on from it, so a number never means
+# two different deliveries across the two systems.
+LAST_V1_JOB = 28
+
+# The suffix of a stage folder being built. `stage_of()` never sees one — it is
+# not a stage folder's name — so a half-built stage cannot look finished.
+PARTIAL = ".partial"
 
 # What marks a file as a result rather than a source.
-#   `_edit`     the fal.ai output, stage 1
-#   `_final`    the watermarked deliverable, stage 2
-#   `_enhanced` what the first twenty-two archived jobs were written with
+#   `_edit`     the fal.ai output, the edit stage
+#   `_final`    the watermarked deliverable, the watermark stage
 #
-# `_enhanced` stays for good: drop it and `--reindex` reads 103 archived results
-# as sources and doubles every count in the index. `_final` is the one that must
-# never be forgotten — a `_final.jpg` that is not recognised as a result is read
-# as a source photo and **sent to the paid API**.
-RESULT_MARKERS = ("_edit", "_enhanced", "_final")
+# `_final` is the one that must never be forgotten — a `_final.jpg` that is not
+# recognised as a result is read as a source photo and **sent to the paid API**.
+RESULT_MARKERS = ("_edit", "_final")
 
-DROPPED_RE = re.compile(r"^\*\*Dropped as:\*\* (.+)$", re.M)
-SHOOT_RE = re.compile(r"^\*\*Shoot:\*\* `(.+?)`", re.M)
+DELIVERY_RE = re.compile(r"^\*\*Delivery:\*\* (.+)$", re.M)
+BORN_RE = re.compile(r"^\*\*Born:\*\* (.+)$", re.M)
 
 
-# ------------------------------------------------------------------ job numbers
+def now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
-def all_job_dirs() -> "dict[str, Path]":
-    """Every `Job_NNNN/` anywhere in the pipeline, by name.
 
-    Scans all three job-holding stages, which is what stops a number from being
-    minted twice. Checking only the next stage would let `develop.py` create
-    `1 - edit/Job_0023` while `Job_0023` in the watermark stage still exists: two photo
-    sets, one number, and the index row of one silently overwriting the other.
+# ---------------------------------------------------------------- the folder
+
+def slug(name: str) -> str:
+    """The folder-safe form of a delivery's name: `WC-00660 - Casa MAD Alter` ->
+    `WC-00660-Casa-MAD-Alter`.
+
+    ASCII only, accents stripped rather than dropped (`Suíte` -> `Suite`), and any
+    run of characters outside `A-Z a-z 0-9 .` — a hyphen included, so ` - ` does
+    not become `---` — becomes one `-`. A folder name that needs no quoting is one
+    that survives a shell, a zip, a Drive download and a URL. The display name is
+    kept verbatim in `job.md`; this is only the folder.
     """
-    found: "dict[str, Path]" = {}
-    for d in paths.JOB_DIRS:
-        if not d.exists():
+    ascii_ = (unicodedata.normalize("NFKD", name)
+              .encode("ascii", "ignore").decode("ascii"))
+    out = re.sub(r"[^A-Za-z0-9.]+", "-", ascii_).strip("-")
+    return out[:60].strip("-") or "job"
+
+
+def all_jobs() -> "list[Path]":
+    """Every job folder in `jobs/`, by number. Never a dot-folder: `.incoming`
+    and `.trash` hold things that are not, or are no longer, jobs."""
+    if not paths.JOBS_DIR.is_dir():
+        return []
+    found = [p for p in paths.JOBS_DIR.iterdir()
+             if p.is_dir() and not p.name.startswith(".") and JOB_RE.match(p.name)]
+    return sorted(found, key=lambda p: (number(p), p.name))
+
+
+def number(job: Path) -> int:
+    return int(JOB_RE.match(Path(job).name).group(1))
+
+
+def short(job: Path) -> str:
+    """`Job_0029` — what a person calls it, without the delivery's name."""
+    return f"Job_{JOB_RE.match(Path(job).name).group(1)}"
+
+
+def resolve(token: "str | int") -> Path:
+    """The job a person named: `29`, `0029`, `Job_0029`, or the full folder name.
+
+    Anything else, or a number two folders share, exits with every job and its
+    stage — the list a person needs to try again.
+    """
+    t = Path(str(token)).name                    # a path to the folder works too
+    m = re.fullmatch(r"(?:Job_)?(\d+)", t)
+    jobs = all_jobs()
+    if m:
+        found = [j for j in jobs if number(j) == int(m.group(1))]
+    else:
+        found = [j for j in jobs if j.name == t]
+    if len(found) == 1:
+        return found[0]
+    why = (f"error: {len(found)} folders share the number {token}: "
+           + ", ".join(j.name for j in found) + " — rename one of them by hand"
+           if found else f"error: no job {str(token)!r}")
+    lines = [why]
+    if jobs:
+        lines.append("       jobs here:")
+        lines += [f"         {short(j)}  {stage_of(j) or '—':<10}  {delivery_name(j)}"
+                  for j in jobs]
+    else:
+        lines.append(f"       there are no jobs yet — {paths.cmd('fetch', '--name', 'NAME')}")
+    sys.exit("\n".join(lines))
+
+
+def next_number(remote_names: "tuple[str, ...] | list[str]" = ()) -> int:
+    """The number the next job gets: one past every number already used.
+
+    Local folders, the index's rows — which remember jobs whose folder has gone —
+    and any folder names a caller read off the remote, and never below v1's last.
+    """
+    used = [number(j) for j in all_jobs()]
+    used += [r["number"] for r in index_rows()]
+    used += [int(m.group(1)) for n in remote_names
+             if (m := re.match(r"Job_(\d+)", Path(n).name))]
+    return max(used + [LAST_V1_JOB]) + 1
+
+
+def create(display_name: str, source_desc: str, built_source: Path) -> Path:
+    """Mint a number and make the job around a delivery that has already arrived.
+
+    `built_source` is the folder the delivery was gathered in; it becomes the
+    job's `0_selection/source/`, by rename — the photographs never exist in two
+    places, and never in a job folder that is not finished being made. If
+    anything fails once the job folder exists, the delivery goes back where it
+    was and the empty folder is removed: an interrupted creation leaves the
+    delivery, never half a job.
+    """
+    paths.JOBS_DIR.mkdir(exist_ok=True)
+    for _ in range(5):
+        n = next_number()
+        job = paths.JOBS_DIR / f"Job_{n:04d}_{slug(display_name)}"
+        job.mkdir()                   # an existing folder is a refusal, never a merge
+        # Two fetches minting at once would both see the same free number and,
+        # with different names, both succeed. The loser steps back and goes again.
+        if [j for j in all_jobs() if number(j) == n and j != job]:
+            job.rmdir()
             continue
-        for p in d.iterdir():
-            if p.is_dir() and JOB_RE.match(p.name):
-                found.setdefault(p.name, p)
-    return found
+        break
+    else:
+        sys.exit("error: could not mint a job number — another fetch keeps taking it")
+
+    build = job / (paths.STAGE_FOLDERS["selection"] + PARTIAL)
+    try:
+        (job / JOB_MD).write_text(
+            f"# {short(job)} — {display_name}\n\n"
+            f"**Delivery:** {display_name}\n"
+            f"**Born:** {now()}\n"
+            f"**Source:** {source_desc}\n", encoding="utf-8")
+        build.mkdir()
+        Path(built_source).rename(build / "source")
+        enter(job, "selection", build=build)
+    except BaseException:
+        for src in (build / "source", paths.stage_dir(job, "selection") / "source"):
+            if src.exists() and not Path(built_source).exists():
+                src.rename(built_source)
+        for d in (build, paths.stage_dir(job, "selection")):
+            try:
+                d.rmdir()
+            except OSError:
+                pass
+        (job / JOB_MD).unlink(missing_ok=True)
+        try:
+            job.rmdir()
+        except OSError:
+            pass
+        raise
+    return job
 
 
-def next_job_id() -> int:
-    ids = [int(JOB_RE.match(n).group(1)) for n in all_job_dirs()]
-    return max(ids) + 1 if ids else 1
+# ------------------------------------------------------------------ the stage
+
+def stage_of(job: Path) -> "str | None":
+    """The highest stage whose folder exists inside the job, or None.
+
+    A `*.partial` folder is not a stage folder's name, so a stage still being
+    built is invisible here until it is renamed into place.
+    """
+    for stage in reversed(paths.STAGES):
+        if paths.stage_dir(job, stage).is_dir():
+            return stage
+    return None
 
 
-def new_job_name() -> str:
-    return f"Job_{next_job_id():04d}"
+def enter(job: Path, stage: str, build: "Path | None" = None) -> Path:
+    """Create the job's folder for `stage` — the only code that ever does.
+
+    Refuses unless `stage` is exactly the next one: a job cannot skip a stage or
+    enter one twice. With `build`, a sibling folder already filled, that folder
+    is renamed into place, which is atomic — the stage appears whole or not at
+    all. Records the advance in `job.md` and the index.
+    """
+    at = stage_of(job)
+    have = -1 if at is None else paths.STAGES.index(at)
+    if stage not in paths.STAGES or paths.STAGES.index(stage) != have + 1:
+        sys.exit(f"error: {short(job)} is at {at or 'no stage'} and cannot enter "
+                 f"{stage!r} — a job enters only the stage after the one it is at.")
+    dest = paths.stage_dir(job, stage)
+    if build is not None:
+        Path(build).rename(dest)
+    else:
+        dest.mkdir()
+    log(job, f"Entered {stage}")
+    write_index()
+    return dest
 
 
-# ---------------------------------------------------------------- job contents
+def require_stage(job: Path, stage: str) -> Path:
+    """Exit 2, naming where the job really is and what applies there, unless the
+    job is at `stage`. Returns the stage folder when it is."""
+    if stage not in paths.STAGES:
+        raise ValueError(f"{stage!r} is not one of {paths.STAGES}")
+    at = stage_of(job)
+    if at != stage:
+        st = status(job)
+        how = (f"the command for that stage is {st['next']}" if st["next"]
+               else st["say"])
+        print(f"error: {short(job)} is at {at or 'no stage'}, not {stage}; {how}",
+              file=sys.stderr)
+        sys.exit(2)
+    return paths.stage_dir(job, stage)
 
-def find_job(stage_dir: Path, name: "str | None") -> Path:
-    """The job to work on: the one named, or the lowest-numbered waiting here."""
-    jobs = sorted((p for p in stage_dir.iterdir()
-                   if p.is_dir() and JOB_RE.match(p.name)), key=lambda p: p.name)
-    if name:
-        for job in jobs:
-            if job.name == name:
-                return job
-        elsewhere = all_job_dirs().get(name)
-        hint = f" — it is in {paths.rel(elsewhere.parent)}/" if elsewhere else ""
-        sys.exit(f"error: no {name} in {paths.rel(stage_dir)}/{hint}"
-                 + (f"\n       waiting here: {', '.join(j.name for j in jobs)}"
-                    if jobs else ""))
-    if not jobs:
-        sys.exit(f"{paths.rel(stage_dir)}/ has no job waiting.")
-    if len(jobs) > 1:
-        print(f"{len(jobs)} jobs waiting ({', '.join(j.name for j in jobs)}) — "
-              f"running {jobs[0].name}. Use --job to pick another.")
-    return jobs[0]
 
+# --------------------------------------------------------------------- job.md
+
+def _card(job: Path) -> str:
+    try:
+        return (Path(job) / JOB_MD).read_text(encoding="utf-8")
+    except OSError:
+        return ""
+
+
+def delivery_name(job: Path) -> str:
+    """The delivery's name as the photographer's side wrote it — `job.md`'s
+    `**Delivery:**` line, the one line any script parses out of it. Falls back to
+    the folder's slug, so a job whose card was damaged still has a title."""
+    found = DELIVERY_RE.search(_card(job))
+    if found:
+        return found.group(1).strip()
+    m = JOB_RE.match(Path(job).name)
+    return m.group(2) if m else Path(job).name
+
+
+def born(job: Path) -> str:
+    found = BORN_RE.search(_card(job))
+    return found.group(1).strip() if found else ""
+
+
+def log(job: Path, title: str, lines: "list[str] | tuple[str, ...]" = ()) -> None:
+    """Append one `## <title> <stamp>` block to `job.md`. Never rewrites it."""
+    body = "\n".join(lines)
+    with (Path(job) / JOB_MD).open("a", encoding="utf-8") as fh:
+        fh.write(f"\n## {title} {now()}\n" + (f"\n{body}\n" if body else ""))
+
+
+def log_run(job: Path, lines: "list[str]") -> None:
+    """Append one run block to `job.md`: `## Run <stamp>` and a bullet a line."""
+    log(job, "Run", [f"- {l}" for l in lines])
+
+
+# ------------------------------------------------------------------ the index
+
+INDEX_HEAD = """# Jobs
+
+_Generated by `pipeline/shared/jobs.py` whenever a job is created or changes
+stage — edits here are overwritten. A row for a job with a folder here is rebuilt
+from that folder; a row with no folder is carried over as it was._
+
+| Job | Delivery | Born | Stage | Photos | Where |
+|---|---|---|---|---|---|
+"""
+
+
+def index_rows() -> "list[dict]":
+    """The index's job rows: `number`, `cells`, and the `line` itself."""
+    try:
+        text = paths.INDEX.read_text(encoding="utf-8")
+    except OSError:
+        return []
+    out = []
+    for line in text.splitlines():
+        if not (line.startswith("|") and line.rstrip().endswith("|")):
+            continue
+        cells = [c.strip() for c in line.strip()[1:-1].split("|")]
+        m = re.search(r"\bJob_(\d{4,})\b", cells[0]) if cells else None
+        if m:
+            out.append({"number": int(m.group(1)), "cells": cells, "line": line})
+    return out
+
+
+def _photos(job: Path) -> int:
+    edit = paths.stage_dir(job, "edit")
+    if edit.is_dir():
+        return len(photos_in(edit))
+    return _camera_files(job)
+
+
+def _camera_files(job: Path) -> int:
+    src = paths.stage_dir(job, "selection") / "source"
+    if not src.is_dir():
+        return 0
+    return sum(1 for p in src.rglob("*")
+               if p.is_file() and p.suffix.lower() in CAMERA_EXTS)
+
+
+def write_index() -> None:
+    """Rewrite `jobs/index.md`: one row per job folder, rebuilt from disk, plus
+    the rows of jobs that have no folder here, carried over verbatim. Through a
+    temporary and `os.replace`, so a reader never sees half a table."""
+    if not paths.JOBS_DIR.is_dir():
+        return
+    local = {number(j): j for j in all_jobs()}
+    rows = [(r["number"], r["line"]) for r in index_rows() if r["number"] not in local]
+    for n, j in local.items():
+        rows.append((n, f"| {short(j)} | {gate.cell(delivery_name(j))} | {born(j)} | "
+                        f"{stage_of(j) or '—'} | {_photos(j)} | [on disk]({j.name}/) |"))
+    rows.sort(key=lambda r: r[0])
+    scratch = paths.INDEX.with_name(paths.INDEX.name + ".new")
+    try:
+        scratch.write_text(INDEX_HEAD + "".join(f"{line}\n" for _, line in rows),
+                           encoding="utf-8")
+        os.replace(scratch, paths.INDEX)
+    finally:
+        scratch.unlink(missing_ok=True)
+
+
+# ----------------------------------------------------------------- the status
+
+def _sent_back(folder: Path, known: "set[str]") -> "list[str]":
+    """The photos a stage folder's `gate.txt` sends back, as source stems."""
+    try:
+        marks, _ = gate.parse(folder / gate.NAME)
+    except ValueError:                  # Rich Text — the stage script says so
+        return []
+    return [k for m in marks
+            if m.back and (k := strip_result(Path(m.key).stem)) in known]
+
+
+def status(job: Path) -> dict:
+    """Where the job is, what it holds, and the one command that comes next.
+
+    Every answer is read off the files, the same way the stage scripts decide:
+    a photo without an `_edit` is still to edit, a line in `gate.txt` without a
+    `+` is a photo going back.
+
+    `tag` says who may start the next command and what it costs: `PAID` spends
+    money at fal.ai, `cents` spends a little, `HUMAN` is a decision only a person
+    makes, `free` is local.
+    """
+    if str(paths.SELECTION_CODE_DIR) not in sys.path:
+        sys.path.insert(0, str(paths.SELECTION_CODE_DIR))
+    import rooms                        # noqa: E402 — the owner of the catalogue's name
+
+    n, at = number(job), stage_of(job)
+    sel, edit, wm, dl = (paths.stage_dir(job, s) for s in paths.STAGES)
+    counts: "dict[str, int]" = {}
+    if (sel / "source").is_dir():
+        counts["camera files"] = _camera_files(job)
+    if (sel / gate.PICKS).exists():
+        counts["picks"] = len(gate.picks(sel)[0])
+    photos = photos_in(edit) if edit.is_dir() else []
+    if edit.is_dir():
+        counts["photos"] = len(photos)
+        counts["edits"] = sum(1 for p in photos if is_done(edit, p, "_edit"))
+    if at == "watermark":
+        counts["marked"] = sum(1 for p in photos if is_done(wm, p, "_final"))
+    if dl.is_dir():
+        counts["finals"] = sum(1 for p in dl.iterdir()
+                               if p.is_file() and "_final" in p.stem)
+
+    nxt, tag, say = "", "", ""
+    known = {p.stem for p in photos}
+    if at == "selection":
+        if not (sel / rooms.CATALOG_NAME).exists():
+            nxt, tag, say = paths.cmd("select", n), "cents", "build the contact sheet"
+        elif not (sel / gate.PICKS).exists():
+            nxt, tag, say = (paths.cmd("open", n), "free",
+                             "tick your picks on the page, then save them")
+        else:
+            nxt, tag, say = (paths.cmd("develop", n), "HUMAN",
+                             "turn your picks into the edit stage")
+    elif at == "edit":
+        todo = counts["photos"] - counts["edits"]
+        back = _sent_back(edit, known)
+        if todo:
+            nxt, tag, say = (paths.cmd("edit", n), "PAID",
+                             f"{todo} photo(s) without an edit")
+        elif back:
+            nxt, tag, say = (paths.cmd("edit", n, "--rework"), "PAID",
+                             f"{len(back)} photo(s) marked to redo in {gate.NAME}")
+        else:
+            nxt, tag, say = (paths.cmd("approve", n), "HUMAN",
+                             f"after you review the page: {paths.cmd('open', n)}")
+    elif at == "watermark":
+        todo = sum(1 for p in photos if is_done(edit, p, "_edit")) - counts["marked"]
+        back = _sent_back(wm, known)
+        if todo > 0:
+            nxt, tag, say = (paths.cmd("mark", n), "free",
+                             f"{todo} photo(s) without the mark")
+        elif back:
+            nxt, tag, say = (paths.cmd("mark", n, "--rework"), "free",
+                             f"{len(back)} photo(s) marked to redo in {gate.NAME}")
+        else:
+            nxt, tag, say = (paths.cmd("approve", n), "HUMAN",
+                             f"after you check the mark on the page: "
+                             f"{paths.cmd('open', n)}")
+    elif at == "delivery":
+        say = "approved — waiting for delivery"
+    else:
+        say = "no stage folder — an interrupted creation? Nothing here to run"
+    return {"job": job, "number": n, "short": short(job), "stage": at,
+            "delivery": delivery_name(job), "counts": counts,
+            "next": nxt, "tag": tag, "say": say}
+
+
+def status_lines(job: "Path | None" = None) -> "list[str]":
+    """`./pe status`: every job (or one), its stage, what it holds, what is next."""
+    out: "list[str]" = []
+    for j in ([job] if job is not None else all_jobs()):
+        st = status(j)
+        counts = " · ".join(f"{v} {k}" for k, v in st["counts"].items())
+        out += [f"{st['short']} · {st['delivery']} · {st['stage'] or 'no stage'}",
+                f"  {counts or 'nothing in it yet'}"]
+        if st["next"]:
+            out.append(f"  next: {st['next']}   {st['tag']} · {st['say']}")
+        else:
+            out.append(f"  {st['say']}")
+        if job is None:
+            out.append("")
+    if job is None:
+        if not out:
+            out = [f"No jobs yet. Put a delivery in {paths.rel(paths.INBOX_DIR)}/ and run:",
+                   f"  {paths.cmd('fetch', '--name', 'NAME')}", ""]
+        stray = (sorted(p.name for p in paths.INCOMING.iterdir() if not p.name.startswith("."))
+                 if paths.INCOMING.is_dir() else [])
+        if stray:
+            out += [f"{paths.rel(paths.INCOMING)}/ holds {len(stray)} delivery(ies) that "
+                    "never became a job: " + ", ".join(stray), ""]
+        while out and not out[-1]:
+            out.pop()
+    return out
+
+
+# -------------------------------------------------------------- the photos
 
 def photos_in(job: Path) -> "list[Path]":
-    """Source photos only. A result is not an input, and `originais/` is a
-    subfolder so `iterdir()` never sees inside it."""
+    """Source photos only, in one stage folder. A result is not an input."""
     return sorted(p for p in job.iterdir()
                   if p.is_file() and p.suffix.lower() in IMAGE_EXTS
                   and not any(m in p.stem for m in RESULT_MARKERS))
@@ -126,18 +515,14 @@ def strip_result(stem: str) -> str:
 
 
 def photo_count(job: Path) -> int:
-    """How many photographs the job holds, counted by identity rather than file.
-
-    Several archived jobs had their sources deleted by hand to save space,
-    leaving only results — counting sources reported them as empty and
-    `--reindex` overwrote an accurate row with a zero.
-    """
+    """How many photographs a folder holds, counted by identity rather than file
+    — a folder holding only results still holds those photographs."""
     return len({strip_result(p.stem) for p in job.iterdir()
                 if p.is_file() and p.suffix.lower() in IMAGE_EXTS})
 
 
 def result_of(job: Path, photo: Path, suffix: str) -> "Path | None":
-    """This photo's result at this stage, if it has one.
+    """This photo's result in this folder, if it has one.
 
     Two names are accepted because `NUM_IMAGES` decides which gets written: one
     image is `<name><suffix>.jpg`, and two or three — which is what you set while
@@ -167,11 +552,11 @@ def drop_results(job: Path, stems: "list[str]", suffix: str,
                  also: "tuple[str, ...]" = ()) -> int:
     """Delete the rejected results so the skip rule runs those photos again.
 
-    `also` names extra per-photo files this stage owns — stage 1 passes
+    `also` names extra per-photo files this stage owns — the edit stage passes
     `("_log.md",)` because the fal receipt describes the run being discarded.
-    Stage 2 passes nothing: its `_log.md` belongs to stage 1 and deleting it
-    would destroy the only record of which prompt produced the image, with no
-    way to rewrite it from here.
+    The watermark stage passes nothing: the `_log.md` belongs to the edit stage
+    and deleting it would destroy the only record of which prompt produced the
+    image, with no way to rewrite it from there.
     """
     removed = 0
     for stem in stems:
@@ -198,7 +583,7 @@ def shelve_result(job: Path, photo: Path, suffix: str,
     instead of another paid run.
 
     **Pass `current` when you know which file you are replacing.** `result_of()`
-    prefers `<stem>_edit.jpg` over `<stem>_edit_1.jpg`, so a job that has both —
+    prefers `<stem>_edit.jpg` over `<stem>_edit_1.jpg`, so a folder that has both —
     which happens after a run at `NUM_IMAGES > 1` followed by one at 1 — would
     otherwise shelve one file while the caller overwrites the other, losing the
     second and keeping a stale copy of the first.
@@ -221,12 +606,12 @@ def shelve_result(job: Path, photo: Path, suffix: str,
 
 
 def drop_shelved(job: Path) -> int:
-    """Delete every shelved edit in the job. Returns how many went.
+    """Delete every shelved edit in the folder. Returns how many went.
 
-    Called by `--approve`: the versions exist so a human can choose between
-    retouch rounds, and once the job has moved on there is nothing left to choose.
-    Without this, `3 - completed/` fills with 2K images nobody will ever open.
-    What happened is still in `gate.md` and in each `_log.md`.
+    Called by the approval of the edit: the versions exist so a human can choose
+    between retouch rounds, and once the job has moved on there is nothing left to
+    choose. Without this every delivered job would carry 2K images nobody will
+    ever open. What happened is still in `gate.md` and in each `_log.md`.
 
     Matched by regex rather than by glob so that a hand-named file like
     `SALA_01_0001_edit_red.jpg` is never swept up by a `*_edit_r*.jpg` pattern.
@@ -237,52 +622,6 @@ def drop_shelved(job: Path) -> int:
             p.unlink()
             removed += 1
     return removed
-
-
-# --------------------------------------------------------------------- job.md
-
-def job_field(job: Path, which: str) -> str:
-    """Read `**Dropped as:**` or `**Shoot:**` out of job.md.
-
-    These two lines and `gate.txt` are the only text one script parses out of
-    another's output in this project. Change the wording in the writer and the
-    reader silently falls back to a dash.
-    """
-    md = job / "job.md"
-    if not md.exists():
-        return ""
-    rx = SHOOT_RE if which == "shoot" else DROPPED_RE
-    found = rx.search(md.read_text(encoding="utf-8"))
-    return found.group(1).strip() if found else ""
-
-
-def log_run(job: Path, lines: "list[str]") -> None:
-    """Append one run block to job.md. Creates the file if it is missing."""
-    stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    body = "\n".join(f"- {l}" for l in lines)
-    with (job / "job.md").open("a", encoding="utf-8") as fh:
-        fh.write(f"\n## Run {stamp}\n\n{body}\n")
-
-
-# ---------------------------------------------------------------------- moving
-
-def advance(job: Path, dest_dir: Path, stage_dir: Path, photos: int) -> Path:
-    """Move the whole job folder to the next stage. The only thing that moves a
-    job forward, and the only place `shutil.move` is called on one.
-
-    Refuses rather than merges if the name already exists there: two different
-    photo sets under one number is worse than a stopped pipeline.
-    """
-    dest_dir.mkdir(exist_ok=True)
-    dest = dest_dir / job.name
-    if dest.exists():
-        sys.exit(f"error: {paths.rel(dest)} already exists — a job cannot be in "
-                 "two stages at once.\n       Rename or remove one of them by "
-                 "hand and run this again.")
-    ledger.append(stage_dir, job.name, "left", photos, f"-> `{paths.rel(dest)}`")
-    shutil.move(str(job), str(dest))
-    print(f"moved       {paths.rel(stage_dir)}/{job.name} -> {paths.rel(dest)}")
-    return dest
 
 
 def failure_summary(errors: "list[str]") -> str:

@@ -1,15 +1,20 @@
 #!/usr/bin/env python3
-"""Get a photographer's delivery onto disk, whole and verified.
+"""Get a photographer's delivery onto disk, whole and verified — and make it a job.
 
-    ./_config/.venv/bin/python "pipeline/0_selection/fetch.py" ~/Downloads/CasaNirvana-001.zip
-    ./_config/.venv/bin/python "pipeline/0_selection/fetch.py" ~/Downloads/Casa\\ Nirvana/
-    ./_config/.venv/bin/python "pipeline/0_selection/fetch.py" "gdrive:Shoots/Casa Nirvana"
-    ./_config/.venv/bin/python "pipeline/0_selection/fetch.py" "https://drive.google.com/..."
+    ./pe fetch ~/Downloads/CasaNirvana-001.zip
+    ./pe fetch ~/Downloads/Casa\\ Nirvana/
+    ./pe fetch "gdrive:Shoots/Casa Nirvana"
+    ./pe fetch "https://drive.google.com/..." --name "WC-00660 - Casa MAD Alter"
+    ./pe fetch --name "WC-00660 - Casa MAD Alter"      # whatever is in inbox/
+    ./pe fetch --job 29 ~/Downloads/the-rest.zip         # add to job 29
 
-Builds `0 - selection/<name>/source/` out of whatever was sent — a folder, one
-zip, a pile of zips, a split archive, an rclone remote, a share link — and then
-writes `fetch.md`: what arrived, what was thrown away as a duplicate, and
-**which files are missing.**
+Gathers whatever was sent — a folder, one zip, a pile of zips, a split archive,
+an rclone remote, a share link — into `jobs/.incoming/<name>-<stamp>/`, checks
+it, and only then **creates the job**: the number is minted and that folder
+becomes the job's `0_selection/source/`. Then it writes `fetch.md` beside it:
+what arrived, what was thrown away as a duplicate, and **which files are
+missing.** A delivery that came up short is not made a job: it exits 3 and
+leaves the incoming folder where it is, named, for you to complete or delete.
 
 That last part is the reason this script exists rather than a `unzip` command.
 When you download a large folder from Google Drive's web interface, Drive zips
@@ -24,8 +29,7 @@ be legitimate — the photographer deleted a bad frame — but a long run of hol
 especially at the end of the range, is a truncated download. You learn that here,
 before spending CPU on proxies or money on the API.
 
-Nothing is judged, renamed, or resized here. Read `0 - selection/CONTEXT.md`,
-then run `cull.py`.
+Nothing is judged, renamed, or resized here. Next is `./pe select <job>`.
 """
 
 from __future__ import annotations
@@ -45,14 +49,19 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "shared"))
+import jobs  # noqa: E402
 import paths  # noqa: E402
 
-SELECTION_DIR = paths.SELECTION_DIR
+# The way in. Put a photographer's folders, zips, or loose files here and run
+# fetch with no source argument. Everything inside is treated as one delivery
+# and is *moved* into the job, so an empty inbox/ means nothing is waiting.
+INBOX_DIR = paths.INBOX_DIR
 
-# The drop zone. Put a photographer's folders, zips, or loose files here and run
-# fetch.py with no source argument. Everything inside is treated as one delivery
-# and is *moved* into the shoot, so an empty drop/ means nothing is waiting.
-DROP_DIR = paths.DROP_DIR
+# How a delivery that came up short exits: not an error in the program, and not
+# a job either. The incoming folder stays, named, for a second try.
+SHORT_EXIT = 3
+
+REPORT = "fetch.md"
 
 # Raw formats worth culling. Anything the camera writes as a negative — rawpy
 # (libraw) reads all of these, and `cull.py` pulls the embedded preview out
@@ -223,29 +232,29 @@ def gdown_folder(url: str, staging: Path, gdown: str) -> str:
 
 
 def drop_contents() -> "list[Path]":
-    """Whatever is waiting in `0 - selection/drop/`.
+    """Whatever is waiting in `inbox/`.
 
-    An explicit drop folder rather than "loose in the stage folder", because
-    then nothing has to be guessed: everything inside it is a delivery, and a
-    shoot folder can never be mistaken for one.
+    An explicit inbox rather than "loose in the jobs folder", because then
+    nothing has to be guessed: everything inside it is a delivery, and a job
+    folder can never be mistaken for one.
 
     It also solves something a single `source` argument cannot. A delivery often
     arrives as two sibling folders — `1_Imóvel/`, `3_Condomínio/` — and needs
     *both*, with their own names kept, because those names are what identify the
     area and drive the gallery order.
     """
-    if not DROP_DIR.is_dir():
+    if not INBOX_DIR.is_dir():
         return []
-    return [p for p in sorted(DROP_DIR.iterdir(), key=lambda p: p.name.lower())
+    return [p for p in sorted(INBOX_DIR.iterdir(), key=lambda p: p.name.lower())
             if not p.name.startswith(".")]
 
 
 def adopt_drop(drops: "list[Path]", staging: Path) -> "tuple[list[Path], str]":
-    """Move the drop into the shoot, keeping each item's own folder name.
+    """Move the inbox into the incoming folder, keeping each item's own name.
 
-    Moved, not copied: leaving the originals in `drop/` would make it look like
+    Moved, not copied: leaving the originals in `inbox/` would make it look like
     there is still work waiting, and the next run would adopt them a second time
-    into a second shoot.
+    into a second job.
     """
     staging.mkdir(parents=True, exist_ok=True)
     names = []
@@ -256,7 +265,7 @@ def adopt_drop(drops: "list[Path]", staging: Path) -> "tuple[list[Path], str]":
         shutil.move(str(d), str(dest))
         names.append(d.name)
         print(f"  adopted   {d.name}")
-    return sorted(staging.iterdir()), ("from `0 - selection/drop/`: "
+    return sorted(staging.iterdir()), ("from `inbox/`: "
                                        + ", ".join(f"`{n}`" for n in names))
 
 
@@ -682,10 +691,15 @@ def part_report(archives: "list[tuple[str, int]]") -> "dict | None":
 
 # ---------------------------------------------------------------- report
 
-def write_report(job: Path, source: str, how: str, notes: "list[str]",
-                 files: "list[Path]", removed: "list[tuple[Path, Path]]",
-                 junk: int, seqs: "list[dict]", parts: "dict | None",
+def write_report(job: Path, sel: Path, source: "str | None", how: str,
+                 notes: "list[str]", files: "list[Path]",
+                 removed: "list[tuple[Path, Path]]", junk: int,
+                 seqs: "list[dict]", parts: "dict | None",
                  expect: "int | None", inventory: "dict | None" = None) -> None:
+    """`fetch.md`, in the job's selection folder. `job` is the job's root, for
+    its name and its number; `sel` is where the report and the source are."""
+    n = jobs.number(job)
+    again = paths.cmd("fetch", "--job", n, "<the missing files>")
     by_ext: "dict[str, list[Path]]" = defaultdict(list)
     for f in files:
         by_ext[f.suffix.lower()].append(f)
@@ -695,10 +709,10 @@ def write_report(job: Path, source: str, how: str, notes: "list[str]",
     total = sum(f.stat().st_size for f in files)
 
     L = [
-        f"# {job.name} — Fetch report", "",
+        f"# {jobs.delivery_name(job)} — Fetch report", "",
         "| | |", "|---|---|",
         f"| Fetched | {datetime.now(timezone.utc).isoformat(timespec='seconds')} |",
-        f"| Asked for | `{source}` |",
+        f"| Asked for | {f'`{source}`' if source else 'everything in `inbox/`'} |",
         f"| Arrived via | {how} |",
         f"| Photos | **{len(photos)}** ({sum(1 for f in photos if classify(f) == 'raw')} raw, "
         f"{sum(1 for f in photos if classify(f) == 'image')} jpeg/tiff) |",
@@ -734,7 +748,7 @@ def write_report(job: Path, source: str, how: str, notes: "list[str]",
                 L.append(f"- `{m}`")
             if len(inventory["missing"]) > 60:
                 L.append(f"- … {len(inventory['missing']) - 60} more")
-            L += ["", "Fetch again with `--force`; anything already here is skipped.", ""]
+            L += ["", f"Add them with `{again}`; anything already here is skipped.", ""]
         if inventory.get("deduped"):
             L += [f"{len(inventory['deduped'])} name(s) on the inventory are absent "
                   "because dedup removed them — each was a byte-identical copy of a file "
@@ -753,11 +767,10 @@ def write_report(job: Path, source: str, how: str, notes: "list[str]",
     elif expect is None:
         L += [f"**Unverified.** {len(photos)} photos arrived. Nothing here knows how "
               "many were sent, so that number is unconfirmed. Ask the photographer "
-              "for the count and re-run with `--expect N` to turn this into a real "
+              "for the count and check again with it, which turns this into a real "
               "check:", "",
               "```bash",
-              f'./_config/.venv/bin/python "pipeline/0_selection/fetch.py" \\',
-              f'    "{source}" --force --expect 450',
+              paths.cmd("fetch", "--job", n, "--expect", "450"),
               "```", ""]
     elif len(photos) == expect:
         L += [f"**Confirmed.** {len(photos)} photos arrived and {expect} were "
@@ -807,7 +820,7 @@ def write_report(job: Path, source: str, how: str, notes: "list[str]",
         if parts["holes"]:
             L.append(f"  - ⚠️ **Missing piece(s): "
                      f"{', '.join(f'-{h:03d}' for h in parts['holes'])}.** "
-                     "Download them and re-run with `--force`.")
+                     f"Download them and add them with `{again}`.")
         if parts["last_is_full"]:
             L.append(f"  - ⚠️ **`-{parts['highest']:03d}` is the same size as the others.** "
                      "Drive cuts by byte size, so the last piece is the remainder and is "
@@ -836,7 +849,7 @@ def write_report(job: Path, source: str, how: str, notes: "list[str]",
             hint = ""
             if f.suffix.lower() == ".pdf" or "plan" in f.name.lower() or "plant" in f.name.lower():
                 hint = "  ← could be the floor plan. `manifest.md` wants it."
-            L.append(f"- `{f.relative_to(job)}`{hint}")
+            L.append(f"- `{f.relative_to(sel)}`{hint}")
         if len(others) > 20:
             L.append(f"- … {len(others) - 20} more")
 
@@ -844,27 +857,30 @@ def write_report(job: Path, source: str, how: str, notes: "list[str]",
     short = ((inventory is not None and not inventory["complete"])
              or (inventory is None and expect is not None and len(photos) < expect))
     if short:
-        L += ["**Do not go on to `cull.py` yet.** Culling an incomplete delivery "
-              "means the frame you needed may simply not be here, and you would never "
-              "know — the shortlist would look perfectly reasonable. Get the missing "
-              "files, re-run with `--force`, then continue.", ""]
+        L += [f"**Do not go on to `{paths.cmd('select', n)}` yet.** Culling an "
+              "incomplete delivery means the frame you needed may simply not be here, "
+              "and you would never know — the shortlist would look perfectly "
+              f"reasonable. Get the missing files, add them with `{again}`, then "
+              "continue.", ""]
     else:
         L += ["Nothing here has been judged, renamed, or resized. Next:", "",
               "```bash",
-              f'./_config/.venv/bin/python "pipeline/0_selection/cull.py" "{rel(job)}"',
+              paths.cmd("select", n),
               "```", ""]
 
-    (job / "fetch.md").write_text("\n".join(L), encoding="utf-8")
+    (sel / REPORT).write_text("\n".join(L), encoding="utf-8")
 
 
 # ---------------------------------------------------------------- main
 
 def default_name(source: str) -> str:
-    """A folder name a person would recognize the shoot by."""
+    """A name a person would recognize the delivery by, read off the source.
+
+    Never asked about a link: a link's last segment is an id or `download`, so
+    `main()` insists on `--name` there instead of naming a job after it.
+    """
     if looks_like_rclone_remote(source):
         raw = source.split(":", 1)[1].rstrip("/").split("/")[-1] or source.split(":")[0]
-    elif looks_like_url(source):
-        raw = "Download"
     else:
         p = Path(source).expanduser()
         if p.is_dir():
@@ -879,17 +895,66 @@ def default_name(source: str) -> str:
     return re.sub(r"[/\\:]", "-", raw).strip() or "Delivery"
 
 
+def stamp() -> str:
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def merge_into(incoming: Path, source: Path) -> "tuple[int, list[Path]]":
+    """Move what arrived into an existing job's `source/`, each file keeping its
+    place in the tree. Returns (moved, left behind).
+
+    A file already there is never overwritten — the same rule as a hard link that
+    finds its name taken. The one that arrived stays in the incoming folder, which
+    then stays too, so nothing anyone sent is ever thrown away by a top-up.
+    """
+    moved, left = 0, []
+    for f in sorted(p for p in incoming.rglob("*") if p.is_file()):
+        dest = source / f.relative_to(incoming)
+        if dest.exists():
+            left.append(f)
+            continue
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        f.rename(dest)
+        moved += 1
+    for d in sorted((p for p in incoming.rglob("*") if p.is_dir()),
+                    key=lambda p: -len(p.parts)):
+        try:
+            d.rmdir()
+        except OSError:
+            pass
+    if not left:
+        try:
+            incoming.rmdir()
+        except OSError:
+            pass
+    return moved, left
+
+
+def is_short(photos: "list[Path]", expect: "int | None",
+             inventory: "dict | None") -> bool:
+    """Fewer photos than the photographer said, or a name on the inventory that
+    did not arrive — or nothing that is a photograph at all."""
+    if not photos:
+        return True
+    if inventory is not None:
+        return not inventory["complete"]
+    return expect is not None and len(photos) < expect
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("source", nargs="?",
                     help="a folder, a .zip, an rclone remote:path, or a URL. Omit it to "
-                         "take whatever is waiting in 0 - selection/drop/ (then --name "
-                         "is required).")
-    ap.add_argument("--name", help="folder name for this shoot "
-                                   "(default: derived from the source)")
-    ap.add_argument("--force", action="store_true",
-                    help="add to an existing shoot folder instead of stopping")
+                         "take whatever is waiting in inbox/.")
+    ap.add_argument("--name", help="the delivery's name, e.g. 'WC-00660 - Casa MAD "
+                                   "Alter' — the job's folder is named after it. "
+                                   "Required for a link and for the inbox; a folder "
+                                   "or an archive defaults to its own name.")
+    ap.add_argument("--job", help="add to this job's source/ instead of creating "
+                                  "one, while it is at selection. With nothing to "
+                                  "add, checks what is there again — give it "
+                                  "--expect or --expect-list")
     ap.add_argument("--expect", type=int, metavar="N",
                     help="how many photos the photographer said they sent. The only "
                          "check that can prove nothing was lost off the end of the "
@@ -901,66 +966,102 @@ def main() -> None:
                          "`gdown --folder --json <link>`.")
     args = ap.parse_args()
 
+    target = None
+    if args.job:
+        if args.name:
+            sys.exit("error: --name names a new job and --job adds to an existing "
+                     "one — pass one of them.")
+        target = jobs.resolve(args.job)
+        jobs.require_stage(target, "selection")
+
     drops = [] if args.source else drop_contents()
-    if not args.source and not drops:
+    if not args.source and not drops and target is None:
         sys.exit("nothing to do.\n"
-                 f"       Put the photographer's folders or zips in {rel(DROP_DIR)}/ "
+                 f"       Put the photographer's folders or zips in {rel(INBOX_DIR)}/ "
                  "and run this again,\n"
                  "       or pass a path / link as the first argument.")
-    if not args.source and not args.name:
-        sys.exit("error: --name is required when taking a drop, since there is no\n"
-                 "       filename to derive the shoot name from. For example:\n"
-                 '         ...fetch.py --name "Cobertura"')
+    if (target is None and not args.name
+            and (not args.source or looks_like_url(args.source))):
+        sys.exit("error: --name is required when taking the inbox or a link, since "
+                 "there is no\n       filename to name the job after. For example:\n"
+                 f"         {paths.cmd('fetch', '--name', 'WC-00660 - Casa MAD Alter')}")
 
-    name = args.name or default_name(args.source)
-    job = SELECTION_DIR / name
-    source_dir = job / "source"
+    name = jobs.delivery_name(target) if target else (args.name or default_name(args.source))
+    incoming = paths.INCOMING / f"{jobs.slug(name)}-{stamp()}"
 
-    if source_dir.exists() and any(source_dir.iterdir()) and not args.force:
-        sys.exit(f"error: {rel(source_dir)} already has files in it.\n"
-                 "       Use --name for a different shoot, or --force to add to this one.")
+    print(f"delivery    {name}")
+    if target:
+        print(f"job         {target.name} — adding to its source/")
 
-    print(f"shoot       {name}")
-    print(f"into        {rel(source_dir)}")
+    how, notes, junk, parts, arrived = "nothing new", [], 0, None, False
+    if args.source or drops:
+        arrived = True
+        print(f"into        {rel(incoming)}")
+        if drops:
+            items, how = adopt_drop(drops, incoming)
+        else:
+            items, how = acquire(args.source, incoming)
+        if not items:
+            shutil.rmtree(incoming, ignore_errors=True)   # empty: nothing to keep
+            sys.exit("error: nothing arrived")
 
-    if drops:
-        items, how = adopt_drop(drops, source_dir)
-    else:
-        items, how = acquire(args.source, source_dir)
-    if not items:
-        sys.exit(f"error: nothing arrived in {rel(source_dir)}")
+        # Names and sizes have to be read before extraction removes the archives —
+        # the relative size of the last piece is evidence about a missing one.
+        archives = [(p.name, p.stat().st_size) for p in sorted(incoming.rglob("*"))
+                    if p.is_file() and (p.suffix.lower() in ARCHIVE_EXTS
+                                        or SPLIT_SUFFIX_RE.search(p.name))]
+        parts = part_report(archives)
 
-    # Names and sizes have to be read before extraction removes the archives —
-    # the relative size of the last piece is evidence about a missing one.
-    archives = [(p.name, p.stat().st_size) for p in sorted(source_dir.rglob("*"))
-                if p.is_file() and (p.suffix.lower() in ARCHIVE_EXTS
-                                    or SPLIT_SUFFIX_RE.search(p.name))]
-    parts = part_report(archives)
+        notes, junk = extract_all(incoming)
+        junk += sweep_junk(incoming)
+        if not any(p.is_file() for p in incoming.rglob("*")):
+            shutil.rmtree(incoming, ignore_errors=True)   # empty: nothing to keep
+            sys.exit("error: nothing is left after unpacking")
 
-    notes, junk = extract_all(source_dir)
-    junk += sweep_junk(source_dir)
-
-    files = sorted(p for p in source_dir.rglob("*") if p.is_file())
-    if not files:
-        sys.exit(f"error: {rel(source_dir)} is empty after unpacking")
-
-    files, removed = dedupe(files)
-    photos = [f for f in files if classify(f) in ("raw", "image")]
-    seqs = sequence_report(photos)
-
-    # An `expected.txt` sitting in the shoot folder is used without being asked
-    # for. It belongs to the shoot, it survives re-runs, and it means the
-    # strongest check available is the default rather than something you have to
-    # remember a flag for.
-    expect_list = args.expect_list or (
-        job / "expected.txt" if (job / "expected.txt").exists() else None)
     inventory = None
-    if expect_list:
-        print(f"inventory   {rel(expect_list)}")
-        inventory = compare_to_list(read_expect_list(expect_list),
-                                    photos, source_dir)
+    if target is None:
+        files = sorted(p for p in incoming.rglob("*") if p.is_file())
+        files, removed = dedupe(files)
+        photos = [f for f in files if classify(f) in ("raw", "image")]
+        if args.expect_list:
+            print(f"inventory   {rel(args.expect_list)}")
+            inventory = compare_to_list(read_expect_list(args.expect_list),
+                                        photos, incoming)
+        if is_short(photos, args.expect, inventory):
+            say_short(photos, args.expect, inventory, incoming, name, args)
+            sys.exit(SHORT_EXIT)
+        # Only now, with a delivery that is all there, is it a job.
+        job = jobs.create(name, how, incoming)
+        sel = paths.stage_dir(job, "selection")
+        source_dir = sel / "source"
+        files = [source_dir / f.relative_to(incoming) for f in files]
+        photos = [source_dir / f.relative_to(incoming) for f in photos]
+        print(f"job         {job.name}")
+    else:
+        job = target
+        sel = paths.stage_dir(job, "selection")
+        source_dir = sel / "source"
+        if arrived:
+            moved, left = merge_into(incoming, source_dir)
+            print(f"added       {moved} file(s) to {rel(source_dir)}")
+            if left:
+                print(f"!!          {len(left)} file(s) already there under the same "
+                      f"name were kept as they were;\n            what arrived is "
+                      f"still in {rel(incoming)}")
+            jobs.log(job, "Topped up", [f"- {how}", f"- {moved} file(s) added"]
+                     + ([f"- {len(left)} already there, left in `{incoming.name}`"]
+                        if left else []))
+        files = sorted(p for p in source_dir.rglob("*") if p.is_file())
+        files, removed = dedupe(files)
+        photos = [f for f in files if classify(f) in ("raw", "image")]
+        if args.expect_list:
+            print(f"inventory   {rel(args.expect_list)}")
+            inventory = compare_to_list(read_expect_list(args.expect_list),
+                                        photos, source_dir)
 
-    write_report(job, args.source, how, notes, files, removed, junk, seqs,
+    n = jobs.number(job)
+    seqs = sequence_report(photos)
+    write_report(job, sel, args.source, how, notes, files, removed, junk, seqs,
                  parts, args.expect, inventory)
 
     raw_n = sum(1 for f in photos if classify(f) == "raw")
@@ -993,10 +1094,12 @@ def main() -> None:
                  if parts["holes"] else
                  f", -{parts['highest']:03d} is full size — expect a -{parts['highest'] + 1:03d}"))
 
-    print(f"report      {rel(job / 'fetch.md')}")
+    print(f"report      {rel(sel / REPORT)}")
 
     # The count is the whole question, so it gets the last word rather than
-    # being one bullet among many.
+    # being one bullet among many. A job that came up short here is a top-up
+    # that still is: it exits as a short delivery does.
+    again = paths.cmd("fetch", "--job", n, "<the missing files>")
     if inventory:
         if inventory["complete"]:
             print(f"\nOK all {inventory['expected']} file(s) on the inventory arrived, "
@@ -1007,30 +1110,59 @@ def main() -> None:
             for m in miss[:12]:
                 print(f"     {m}")
             if len(miss) > 12:
-                print(f"     ... {len(miss) - 12} more — full list in fetch.md")
-            print("   Fetch again with --force; what is already here is skipped.")
-            return
+                print(f"     ... {len(miss) - 12} more — full list in {REPORT}")
+            print(f"   Add them with {again}; what is already here is skipped.")
+            sys.exit(SHORT_EXIT)
         if inventory["extra"]:
             print(f"   ({len(inventory['extra'])} file(s) arrived that aren't on the "
-                  "inventory — see fetch.md)")
+                  f"inventory — see {REPORT})")
     elif args.expect is None:
         print(f"\n?? {len(photos)} photos arrived — UNVERIFIED. Nothing here knows how many\n"
               "   were sent. Holes inside the frame range are checked, but a download\n"
               "   that stopped early leaves no trace: the range just ends early and\n"
               "   looks intact. Ask the photographer for the count, then:\n"
-              f'     ...fetch.py "{args.source}" --force --expect N')
+              f"     {paths.cmd('fetch', '--job', n, '--expect', 'N')}")
     elif len(photos) != args.expect:
         print(f"\n!! {args.expect - len(photos)} photo(s) MISSING — {len(photos)} arrived, "
               f"{args.expect} expected.\n"
-              "   Re-fetch before going on; finding this after the culling costs more.")
+              "   Re-fetch before going on; finding this after the culling costs more."
+              if len(photos) < args.expect else
+              f"\n!! {len(photos) - args.expect} photo(s) more than the {args.expect} "
+              "expected — a duplicate the dedup could not see, or a miscount.")
+        if len(photos) < args.expect:
+            sys.exit(SHORT_EXIT)
         return
     else:
         print(f"\nOK {len(photos)} photos, {args.expect} expected — delivery complete.")
 
     if not verified and (any(s["alarm"] for s in seqs)
                          or (parts and parts["alarm"])):
-        print("   Also read the warnings in fetch.md before going on.")
-    print(f"\nNext: ./_config/.venv/bin/python \"pipeline/0_selection/cull.py\" \"{rel(job)}\"")
+        print(f"   Also read the warnings in {REPORT} before going on.")
+    print(f"\nNext: {paths.cmd('select', n)}")
+
+
+def say_short(photos: "list[Path]", expect: "int | None", inventory: "dict | None",
+              incoming: Path, name: str, args) -> None:
+    """A delivery that is not all there, said in full — there is no report file to
+    hold the rest, because there is no job to hold the report."""
+    raw_n = sum(1 for f in photos if classify(f) == "raw")
+    print(f"photos      {len(photos)}  ({raw_n} raw, {len(photos) - raw_n} jpeg/tiff)")
+    if not photos:
+        print("\n!! nothing that arrived is a photograph.")
+    elif inventory is not None:
+        miss = inventory["missing"]
+        print(f"\n!! {len(miss)} of {inventory['expected']} file(s) MISSING by name:")
+        for m in miss:
+            print(f"     {m}")
+    else:
+        print(f"\n!! {expect - len(photos)} photo(s) MISSING — {len(photos)} arrived, "
+              f"{expect} expected.")
+    check = (["--expect-list", str(args.expect_list)] if args.expect_list
+             else ["--expect", str(expect)] if expect is not None else [])
+    print(f"\nleft        {rel(incoming)}\n"
+          "   Nothing was made a job. Put what is missing into that folder and fetch\n"
+          "   it again, or delete it:\n"
+          f"     {paths.cmd('fetch', str(incoming), '--name', name, *check)}")
 
 
 if __name__ == "__main__":

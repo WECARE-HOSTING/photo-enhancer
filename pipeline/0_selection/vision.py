@@ -5,7 +5,7 @@ photographs of it are best.
 Called by `cull.py`. Standalone, it runs the ranking for one room so a prompt
 change can be judged for a few cents instead of a whole delivery:
 
-    ./_config/.venv/bin/python "pipeline/0_selection/vision.py" "0 - selection/Cobertura" --room Cozinha
+    ./_config/.venv/bin/python "pipeline/0_selection/vision.py" 29 --room Cozinha
 
 **Three questions, and the unit of a call is different for each**, because what
 has to be in view to answer differs:
@@ -982,7 +982,7 @@ def _score(x) -> "int | None":
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("shoot", help="the shoot folder, e.g. '0 - selection/Cobertura'")
+    ap.add_argument("job", help="the job: 29, Job_0029 or its folder's name")
     ap.add_argument("--room", required=True,
                     help="which room to judge, as named on the contact sheet")
     ap.add_argument("--slots", type=int,
@@ -994,8 +994,8 @@ def main() -> None:
     import cull                                  # noqa: E402 — needs sys.path first
 
     rules = cull.load_rules()
-    job = cull.find_shoot(args.shoot)
-    source, proxies = job / "source", job / "_proxies"
+    _, job = cull.find_shoot(args.job)
+    source, proxies = job / "source", job / "proxies"
 
     photos = sorted(p for p in source.rglob("*")
                     if p.is_file() and p.suffix.lower() in cull.PHOTO_EXTS)

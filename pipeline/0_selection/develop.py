@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Turn `picks.txt` into a job, and develop the whole delivery while at it.
+"""Turn `picks.txt` into the job's edit stage.
 
-    ./_config/.venv/bin/python "pipeline/0_selection/develop.py" "0 - selection/Cobertura"
-    ./_config/.venv/bin/python "pipeline/0_selection/develop.py" "0 - selection/Cobertura" --prune
+    ./pe develop 29
+    ./pe develop 29 --force      # build 1_edit/ again, while it holds no paid edit
 
 **Your picks are final here.** This script does not re-apply the quota, drop a
 flagged frame, or reconsider anything — `cull.py` had its say on the contact
@@ -23,29 +23,25 @@ and the window is a white rectangle, so the model **invents** the view — a
 different building, a different sky. Fuse the bracket first and it is given the
 view that was actually there.
 
-The picks land in `1 - edit/Job_NNNN/` under the name they keep for the rest of
+The picks land in the job's `1_edit/` under the name they keep for the rest of
 their lives — `SALA_01_0002.jpg`. The ambiente and the room were settled by
-`cull.py` and are read from `ambientes.md`; the only thing decided here is the
+`cull.py` and are read from `rooms.md`; the only thing decided here is the
 number, because only here is it known which photographs were actually picked.
 Numbering earlier would leave gaps where the unpicked ones were.
 
-    ambientes.md      SALA / room 01     <- cull.py decided this
+    rooms.md          SALA / room 01     <- cull.py decided this
     picks.txt         2_Sala Cobertura_11.JPG, 2_Sala Cobertura_23.JPG
     ->                SALA_01_0001.jpg, SALA_01_0002.jpg
 
-**This is where a job is born.** The number is minted here and nowhere else,
-because this is the one moment in the pipeline when the shoot's name and a fresh
-job number are in the same process — and the archive, three stages later, needs
-that link to know which delivery a finished job came out of. It goes into
-`job.md` as `**Shoot:**`.
-
-**The photographs nobody picked are developed too**, at the same 2400px, into
-`<shoot>/developed/`. They travel into the archive when the job is approved, so
-a finished job holds the whole delivery. That is what makes the camera originals
-deletable afterwards — see `archive.py --purge-source`.
+**The stage appears whole or not at all.** Everything is built in
+`1_edit.partial/` and renamed to `1_edit/` only when every pick worked — the
+rename is what moves the job to its next stage, and a half-built stage can never
+look like one. On any failure only that folder is removed. Nothing here ever
+deletes the job folder: it holds the camera originals, in `0_selection/source/`,
+and they travel with the job to the end.
 
 Nothing downstream renames anything: `enhance.py` only appends `_edit` and
-`marca.py` only `_final`. Read `0 - selection/CONTEXT.md`.
+`mark.py` only `_final`.
 """
 
 from __future__ import annotations
@@ -69,26 +65,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "shared"))
 import rooms  # noqa: E402
 import gate  # noqa: E402
-import ledger  # noqa: E402
 import paths  # noqa: E402
 import jobs  # noqa: E402
 
-SELECTION_DIR = paths.SELECTION_DIR
-
-# Where the developed picks land, as a whole job. This is the moment the shoot
-# name and a fresh job number are in the same process, which is why the number
-# is minted here and not downstream: the archive needs that link to know which
-# delivery a finished job came out of.
-EDIT_DIR = paths.EDIT_DIR
-
-# The unpicked photographs, developed to the same size as the picks and left in
-# the shoot until the job is archived. 2400px for everything, not the 1600px
-# proxies, because the camera originals are meant to be deletable afterwards —
-# and a 1600px archive copy would cap every future re-pick below the 2048px the
-# pipeline delivers.
-REST_DIR = "developed"
-
-STAGE = SELECTION_DIR.name
+STAGE = "selection"     # the gate this closes: its label in gate.md, never a folder
 
 RAW_EXTS = {
     ".nef", ".nrw", ".cr2", ".cr3", ".crw", ".arw", ".srf", ".sr2", ".raf",
@@ -145,7 +125,7 @@ def read_picks(shoot: Path) -> "tuple[list[list[str]], dict[str, str]]":
     path = shoot / gate.PICKS
     if not path.exists():
         sys.exit(f"error: no {rel(path)}.\n"
-                 f"       Open {gate.PAGES['selection']}, tick your choices, "
+                 f"       Open {gate.PAGE}, tick your choices, "
                  "press 'Copiar picks',\n"
                  f"       and paste it into {rel(path)}.")
     scenes, notes = gate.picks(shoot)
@@ -242,7 +222,6 @@ def fuse_bracket(paths: "list[Path]") -> np.ndarray:
 def write_output(rgb: np.ndarray, dest: Path) -> "tuple[int, int]":
     im = Image.fromarray(rgb)
     im.thumbnail((DEVELOP_LONG_EDGE, DEVELOP_LONG_EDGE), Image.LANCZOS)
-    dest.parent.mkdir(parents=True, exist_ok=True)
     im.save(dest, "JPEG", quality=DEVELOP_JPEG_QUALITY, optimize=True,
             subsampling=0)
     return im.size
@@ -253,7 +232,7 @@ def assign_names(resolved: "list[list[Path]]",
                  ) -> "tuple[list[str], list[str]]":
     """Name every pick `AMBIENTE_NN_NNNN.jpg`. Returns (names, problems).
 
-    The ambiente and the room come from `ambientes.md` and are not second-guessed
+    The ambiente and the room come from `rooms.md` and are not second-guessed
     here — `cull.py` decided them, with a model's help and possibly with yours, and
     this script's whole contract is that it does not reconsider. All that is added
     is the counter, restarted per room and following the order of `picks.txt`,
@@ -307,153 +286,28 @@ def develop_one(n: int, name: str, paths: "list[Path]",
         return n, "failed", lines
 
 
-# ------------------------------------------------------- the rest of the shoot
-
-def develop_rest(shoot: Path, picked: "set[Path]", workers: int) -> "list[Path]":
-    """Develop everything that was NOT picked, at the same size as the picks.
-
-    Idempotent — a file already in `developed/` is left alone, so re-running
-    after a corrected pick costs seconds rather than redoing 244 photographs.
-
-    This is the step that makes deleting the camera originals safe later. The
-    1600px proxies `ingest.py` already made would have been free, but they are
-    below the 2048px this pipeline delivers, and a discarded photograph you
-    might promote later deserves the same resolution as one you kept.
-    """
-    out = shoot / REST_DIR
-    src_root = shoot / "source"
-    todo, seen = [], {}
-    for p in sorted(src_root.rglob("*")):
-        if not (p.is_file() and p.suffix.lower() in PHOTO_EXTS) or p in picked:
-            continue
-        # Flattening source/ into one folder means two photographs in different
-        # subfolders can share a stem — `1_Imovel/DSC_0042.JPG` and
-        # `3_Condominio/DSC_0042.NEF` both wanted `developed/DSC_0042.jpg`, and
-        # one silently overwrote the other, so the archive lost a photograph and
-        # the manifest still listed both. Disambiguate by the folder it came from.
-        name = p.stem
-        if name in seen:
-            rel_parent = p.parent.relative_to(src_root).as_posix().replace("/", "_")
-            name = f"{rel_parent}_{p.stem}" if rel_parent != "." else f"{p.stem}_2"
-        seen[name] = p
-        dest = out / f"{name}.jpg"
-        if not dest.exists():
-            todo.append((p, dest))
-
-    if not todo:
-        return sorted(out / f"{n}.jpg" for n in seen) if out.is_dir() else []
-
-    out.mkdir(exist_ok=True)
-    print(f"\nrestante    {len(todo)} não escolhida(s) -> {rel(out)}/  "
-          f"(local, sem API)")
-    done = 0
-    with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
-        futures = {pool.submit(_develop_plain, src, dest): src
-                   for src, dest in todo}
-        for fut in as_completed(futures):
-            ok, msg = fut.result()
-            done += ok
-            if msg:
-                print(f"  !! {msg}")
-            if done and done % 50 == 0:
-                print(f"  {done}/{len(todo)}")
-    print(f"  {done}/{len(todo)} reveladas")
-    # What this run accounts for, not whatever happens to be in the folder: a
-    # leftover from an earlier shoot layout would otherwise be reported as part
-    # of this delivery and copied into the archive as one of its photographs.
-    return sorted(p for p in (out / f"{n}.jpg" for n in seen) if p.exists())
-
-
-def _develop_plain(src: Path, dest: Path) -> "tuple[int, str]":
-    try:
-        write_output(load_frame(src), dest)
-        return 1, ""
-    except Exception as e:                       # noqa: BLE001 — one bad file is not fatal
-        return 0, f"{src.name}: {type(e).__name__}: {e}"
-
-
 # ------------------------------------------------------------------- the job
 
-def source_label(scenes: "list[list[str]]", total: int, shoot: Path) -> str:
-    """The `**Dropped as:**` value, kept in the shape `index.md` has always used."""
-    return f"`{shoot.name}` — {len(scenes)} of {total} delivered"
+def record(job: Path, scenes: "list[list[str]]", notes: "dict[str, str]",
+           resolved: "list[list[Path]]", names: "list[str]", total: int) -> None:
+    """The selection round into `gate.md`, the photo table into `job.md`.
 
-
-def write_job_md(job_dir: Path, shoot: Path, scenes: "list[list[str]]",
-                 resolved: "list[list[Path]]", names: "list[str]",
-                 total: int) -> None:
-    """The job's own front page, and the two lines other scripts parse out of it.
-
-    `**Shoot:**` is what lets the archive find the delivery this job came from,
-    three stages later. `**Dropped as:**` is what `index.md` shows. Both are
-    frozen wire formats — change the wording and the reader silently falls back
-    to a dash.
-    """
-    rows = [f"| `{name}` | `{'+'.join(p.name for p in paths_)}` |"
-            for name, paths_ in zip(names, resolved)]
-    (job_dir / "job.md").write_text(
-        f"# {job_dir.name}\n\n"
-        f"**Shoot:** `{rel(shoot)}`\n\n"
-        f"**Dropped as:** {source_label(scenes, total, shoot)}\n\n"
-        f"{len(names)} photo(s), developed by `pipeline/0_selection/develop.py` at "
-        f"{DEVELOP_LONG_EDGE}px.\n\n"
-        "| Photo | Came from |\n|---|---|\n" + "\n".join(rows) + "\n",
-        encoding="utf-8")
-
-
-def write_originais_md(job_dir: Path, shoot: Path, resolved: "list[list[Path]]",
-                       names: "list[str]", rest: "list[Path]") -> None:
-    """The manifest of the whole delivery, written while it is still knowable.
-
-    Only here does one process know both which source file became which name and
-    which ones were left out. Writing it now means `archive.py` copies a finished
-    manifest instead of re-deriving it from a record it would have to read back.
-    """
-    became = {}
-    for name, paths_ in zip(names, resolved):
-        for p in paths_:
-            became[p] = Path(name).stem
-
-    rows = []
-    for p in sorted(shoot.joinpath("source").rglob("*")):
-        if not (p.is_file() and p.suffix.lower() in PHOTO_EXTS):
-            continue
-        mb = p.stat().st_size / 1e6
-        got = became.get(p)
-        rows.append(f"| `{p.relative_to(shoot / 'source')}` | {mb:.1f} MB | "
-                    f"{'sim' if got else 'não'} | "
-                    f"{f'`{got}`' if got else '—'} |")
-
-    (job_dir / "originais.md").write_text(
-        f"# {job_dir.name} — a entrega inteira\n\n"
-        f"_As {len(rows)} fotos que `{shoot.name}` entregou, escolhidas ou não. "
-        f"As imagens em si ficam\nao lado deste arquivo em `escolhidas/` e "
-        f"`nao-escolhidas/`, todas a {DEVELOP_LONG_EDGE}px._\n\n"
-        f"_{len(became)} escolhida(s) · {len(rest)} não escolhida(s) · o bruto "
-        "da câmera pode ser apagado com\n"
-        '`archive.py --purge-source` depois que este trabalho estiver '
-        "arquivado._\n\n"
-        "| Arquivo | Tamanho | Escolhida | Virou |\n|---|---|---|---|\n"
-        + "\n".join(rows) + "\n",
-        encoding="utf-8")
-
-
-def write_shoot_gate(shoot: Path, job_dir: Path, scenes: "list[list[str]]",
-                     notes: "dict[str, str]", total: int) -> None:
-    """Record the selection decision, then copy it into the job.
-
-    The shoot never travels — it receives and keeps — so the job gets a copy.
-    That copy is what makes an archived job self-explaining once the shoot is
-    gone: the picks, the room names, and whatever you wrote about them.
+    `job.md` is appended to and never rewritten: it was born at intake with the
+    delivery's name, and it holds every run since. The table is the one record of
+    which camera file became which name — with the originals in the job, the
+    trail from a delivered photograph back to the photographer's file.
     """
     marks = [gate.Mark(key=frames[0], back=False, comment=notes.get(frames[0], ""))
              for frames in scenes if notes.get(frames[0])]
-    n = gate.rounds_so_far(shoot, STAGE) + 1
-    gate.fold(shoot, STAGE, n, marks, approved=len(scenes))
-    ledger.append(paths.SELECTION_DIR, shoot.name, "gate", len(scenes),
-                  f"{len(scenes)} de {total} escolhida(s), {len(marks)} "
-                  f"comentada(s) · `{gate.RECORD}` rodada {n}")
-    shutil.copy2(shoot / gate.RECORD, job_dir / gate.RECORD)
+    n = gate.rounds_so_far(job, STAGE) + 1
+    gate.fold(job, STAGE, n, marks, approved=len(scenes))
+    rows = [f"| `{name}` | `{'+'.join(p.name for p in paths_)}` |"
+            for name, paths_ in zip(names, resolved)]
+    jobs.log(job, "Developed", [
+        f"{len(names)} photo(s) of {total} delivered, developed by "
+        f"`pipeline/0_selection/develop.py` at {DEVELOP_LONG_EDGE}px into "
+        f"`{paths.STAGE_FOLDERS['edit']}/` · `{gate.RECORD}` {STAGE} round {n}.",
+        "", "| Photo | Came from |", "|---|---|", *rows])
 
 
 # ----------------------------------------------------------------------- main
@@ -461,29 +315,32 @@ def write_shoot_gate(shoot: Path, job_dir: Path, scenes: "list[list[str]]",
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("shoot", help="the shoot folder, e.g. '0 - selection/Cobertura'")
+    ap.add_argument("job", help="the job: 29, Job_0029 or its folder's name")
     ap.add_argument("--workers", type=int, default=WORKERS,
                     help=f"picks developed at once (default {WORKERS})")
-    ap.add_argument("--job", help="reuse this job number instead of minting one "
-                                  "(only for a job still in 1 - edit/)")
-    ap.add_argument("--prune", action="store_true",
-                    help="delete _proxies/ afterwards. Never touches source/ or "
-                         "developed/ — those are what a re-pick and the archive need.")
     ap.add_argument("--force", action="store_true",
-                    help="replace the job folder in 1 - edit/. Refuses once it "
-                         "holds paid results.")
+                    help=f"build {paths.STAGE_FOLDERS['edit']}/ again when the job is "
+                         "already at edit. Refuses once it holds a paid result, and "
+                         "removes nothing but that folder.")
     args = ap.parse_args()
 
-    shoot = Path(args.shoot)
-    if not shoot.is_absolute():
-        shoot = (paths.DATA_ROOT / args.shoot) \
-            if (paths.DATA_ROOT / args.shoot).exists() \
-            else (SELECTION_DIR / args.shoot)
-    if not shoot.is_dir():
-        sys.exit(f"error: no such shoot folder: {args.shoot}")
+    job = jobs.resolve(args.job)
+    edit_dir = paths.stage_dir(job, "edit")
+    at = jobs.stage_of(job)
+    if args.force and at == "edit":
+        paid = sorted(edit_dir.glob("*_edit*.jpg"))
+        if paid:
+            sys.exit(
+                f"error: {rel(edit_dir)} já tem {len(paid)} resultado(s) pagos "
+                "da fal.ai dentro.\n       --force apagaria os arquivos, os "
+                "logs que dizem qual prompt os fez, e\n       a página de revisão. "
+                "Apague a pasta à mão se é isso mesmo que você quer.")
+    else:
+        jobs.require_stage(job, STAGE)
+    shoot = paths.stage_dir(job, STAGE)
     source = shoot / "source"
     if not source.is_dir():
-        sys.exit(f"error: {rel(shoot)} has no source/ — run fetch.py first")
+        sys.exit(f"error: {rel(shoot)} has no source/ — nothing was fetched into it")
 
     scenes, notes = read_picks(shoot)
     index = index_source(source)
@@ -495,44 +352,10 @@ def main() -> None:
         except DevelopError as e:
             missing.append(str(e))
 
-    # Mint the number here, and nowhere else. A name already used anywhere in
-    # the pipeline is a hard stop: two photo sets under one number is worse than
-    # a stopped run, and `add_to_index` would silently overwrite one row with
-    # the other.
-    existing = jobs.all_job_dirs()
-    if args.job:
-        if args.job not in existing:
-            sys.exit(f"error: {args.job} não existe em estágio nenhum.")
-        out_dir = existing[args.job]
-        if out_dir.parent != EDIT_DIR:
-            back = ("deliver.py --return o traz de 3 - completed/ para "
-                     f"{paths.MARCA_DIR.name}/,\n       e de lá não há volta automática "
-                     "para cá — mova a pasta à mão se é isso mesmo."
-                     if out_dir.parent == paths.COMPLETED_DIR else
-                     "não há comando que o traga de volta para cá — mova a "
-                     "pasta à mão\n       se é isso mesmo que você quer.")
-            sys.exit(f"error: {args.job} já saiu de {rel(EDIT_DIR)} — está em "
-                     f"{rel(out_dir.parent)}/.\n       {back}")
-    else:
-        out_dir = EDIT_DIR / jobs.new_job_name()
-
-    if out_dir.exists() and any(out_dir.iterdir()):
-        paid = sorted(out_dir.glob("*_edit*.jpg"))
-        if paid:
-            sys.exit(
-                f"error: {rel(out_dir)} já tem {len(paid)} resultado(s) pagos "
-                "da fal.ai dentro.\n       --force apagaria os arquivos, os "
-                "logs que dizem qual prompt os fez, e\n       o registro do "
-                "portão. Apague a pasta à mão se é isso mesmo que você quer.")
-        if not args.force:
-            sys.exit(f"error: {rel(out_dir)} já tem arquivos.\n"
-                     "       Use --force para substituir.")
-        shutil.rmtree(out_dir)
-
     brackets = sum(1 for r in resolved if len(r) > 1)
     raws = sum(1 for r in resolved if r[0].suffix.lower() in RAW_EXTS)
 
-    print(f"\n{shoot.name} · {len(resolved)} pick(s) from picks.txt"
+    print(f"\n{jobs.delivery_name(job)} · {len(resolved)} pick(s) from picks.txt"
           f"{f', {len(missing)} unresolved' if missing else ''}")
     for m in missing:
         print(f"  !! {m}")
@@ -545,10 +368,8 @@ def main() -> None:
     if not catalog:
         sys.exit(f"error: no {rel(shoot / rooms.CATALOG_NAME)}.\n"
                  "       That file is where the room names live, and the delivered "
-                 "filenames are\n       built from it. Run cull.py on this shoot "
-                 "first:\n"
-                 f'         ./_config/.venv/bin/python "pipeline/0_selection/cull.py" '
-                 f'"{rel(shoot)}"')
+                 "filenames are\n       built from it. Build the contact sheet "
+                 f"first:\n         {paths.cmd('select', jobs.number(job))}")
     names, unnamed = assign_names(resolved, catalog)
     for u in unnamed:
         print(f"  !! {u}")
@@ -559,74 +380,70 @@ def main() -> None:
               "written yet.")
         sys.exit(1)
 
+    # Built beside the stage folder, never in it. A leftover here is a run that
+    # was killed mid-build: it holds developed copies and nothing else.
+    build = job / (paths.STAGE_FOLDERS["edit"] + jobs.PARTIAL)
+    if build.exists():
+        shutil.rmtree(build)
+        print(f"removed     {rel(build)} — left by a run that did not finish")
+    build.mkdir()
+
     print(f"shapes      {len(resolved) - brackets - raws} jpeg · {raws} raw · "
           f"{brackets} bracket(s)")
     room_names = sorted({n.rsplit("_", 1)[0] for n in names})
     print(f"rooms       {len(room_names)}: {', '.join(room_names[:14])}"
           + (f" … +{len(room_names) - 14} more" if len(room_names) > 14 else ""))
-    print(f"into        {rel(out_dir)}")
+    print(f"into        {rel(edit_dir)}")
     print(f"size        {DEVELOP_LONG_EDGE}px long edge "
           f"(the pipeline renders at 2048)\n")
 
     t0 = time.time()
     tally = {"ok": 0, "failed": 0}
-    with ThreadPoolExecutor(max_workers=max(1, args.workers)) as pool:
-        futures = [pool.submit(develop_one, i, names[i - 1], paths, out_dir)
-                   for i, paths in enumerate(resolved, 1)]
-        for fut in sorted(as_completed(futures), key=lambda f: f.result()[0]):
-            n, status, lines = fut.result()
-            tally[status] += 1
-            for line in lines:
-                print(f"  {line}")
+    try:
+        with ThreadPoolExecutor(max_workers=max(1, args.workers)) as pool:
+            futures = [pool.submit(develop_one, i, names[i - 1], paths_, build)
+                       for i, paths_ in enumerate(resolved, 1)]
+            for fut in sorted(as_completed(futures), key=lambda f: f.result()[0]):
+                n, status, lines = fut.result()
+                tally[status] += 1
+                for line in lines:
+                    print(f"  {line}")
+    except BaseException:
+        shutil.rmtree(build, ignore_errors=True)
+        raise
 
     elapsed = time.time() - t0
     print(f"\n=== {tally['ok']} developed · {tally['failed']} failed · "
           f"{elapsed:.0f}s ===")
 
     if tally["failed"]:
-        # Take the half-built job back out of the stage. Returning here used to
-        # leave `1 - edit/Job_NNNN/` holding the photos that worked and none of
-        # the files that describe them — no `job.md`, so no `**Shoot:**`, so the
-        # archive could never assemble `originais/` for it. Worse, `batch.py`
-        # would have found it, and sent an incomplete set to the paid API.
-        #
-        # A job in a stage folder is a whole job. Re-developing costs seconds and
-        # no API call, so the cheap thing to throw away is the work, not that rule.
-        shutil.rmtree(out_dir, ignore_errors=True)
-        print(f"\n{tally['failed']} pick(s) failed, so {rel(out_dir)} was removed "
-              "rather than left half-built.\n   Fix or remove those lines in "
-              "picks.txt and run this again — nothing was handed on.")
-        return
-
-    # Everything the delivery contained, not just what was kept. This is what
-    # the archive will hold, and what makes deleting the camera originals a
-    # decision rather than a loss.
-    picked = {p for paths_ in resolved for p in paths_}
-    rest = develop_rest(shoot, picked, args.workers)
+        # The half-built stage goes, and only it. A stage folder is a whole stage
+        # or nothing: the edit run would have sent an incomplete set to the paid
+        # API. Re-developing costs seconds and no API call, so the cheap thing to
+        # throw away is the work, not that rule.
+        shutil.rmtree(build, ignore_errors=True)
+        sys.exit(f"\n{tally['failed']} pick(s) failed, so nothing was built — "
+                 f"{rel(build)} was removed.\n   Fix or remove those lines in "
+                 "picks.txt and run this again; the job is still at selection.")
 
     total = sum(1 for p in source.rglob("*")
                 if p.is_file() and p.suffix.lower() in PHOTO_EXTS)
-    write_job_md(out_dir, shoot, scenes, resolved, names, total)
-    write_originais_md(out_dir, shoot, resolved, names, rest)
-    write_shoot_gate(shoot, out_dir, scenes, notes, total)
+    try:
+        record(job, scenes, notes, resolved, names, total)
+        if at == "edit":
+            # `--force`, past the paid-results check: the old stage goes only now,
+            # with the new one whole beside it — and it is the only thing that goes.
+            shutil.rmtree(edit_dir)
+        jobs.enter(job, "edit", build=build)
+    except BaseException:
+        shutil.rmtree(build, ignore_errors=True)
+        raise
 
-    ledger.append(paths.SELECTION_DIR, shoot.name, "left", len(names),
-                  f"-> `{rel(out_dir)}` · {total} entregues, {len(rest)} fora")
-    ledger.append(EDIT_DIR, out_dir.name, "entered", len(names),
-                  f"de `{rel(shoot)}` · {total} entregues, {len(rest)} não escolhidas")
-
-    if args.prune:
-        proxies = shoot / "_proxies"
-        if proxies.is_dir():
-            n = sum(1 for _ in proxies.rglob("*"))
-            shutil.rmtree(proxies)
-            print(f"pruned      {n} proxy file(s); source/ e developed/ intactos")
-
-    paths.notify(out_dir.name, f"{tally['ok']} reveladas · pronto para editar")
-    print(f"\n{out_dir.name} está pronto em {rel(out_dir)} — estes "
+    paths.notify(jobs.short(job), f"{tally['ok']} reveladas · pronto para editar")
+    print(f"\n{jobs.short(job)} está pronto em {rel(edit_dir)} — estes "
           f"{tally['ok']} nome(s) são finais e\nnada mais renomeia: `enhance.py` "
-          "só acrescenta `_edit`, `marca.py` só `_final`.\n")
-    print("  " + paths.cmd(paths.EDIT_CODE_DIR / "batch.py"))
+          "só acrescenta `_edit`, `mark.py` só `_final`.\n")
+    print("  " + paths.cmd("edit", jobs.number(job)))
 
 
 if __name__ == "__main__":

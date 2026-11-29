@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""`review-marca.html` — the gate between the watermark stage and `3 - completed/`.
+"""The watermark stage's `review.html` — the gate before `3_delivery/`.
 
 Written by `batch.py`. This is the last look before a photograph reaches a
 client, and it asks one question the other two pages cannot: **is the mark
@@ -19,12 +19,12 @@ the paid API.
 Each photo also carries the measurement that produced its ink — background
 luminance, contrast against each colourway, whether the glow fired and why — so
 an override is an informed decision rather than a guess. Those numbers are
-measured fresh, not read out of `marca.md`: no script in this project reads a log
+measured fresh, not read out of `watermark.md`: no script in this project reads a log
 to decide anything.
 
     marque uma foto          ->  ela é remarcada (grátis, sem API)
     auto / escuro / claro    ->  força a tinta naquela foto
-    Copiar marcações         ->  cole em gate.txt, depois batch.py --rework
+    Copiar marcações         ->  cole em gate.txt, depois ./pe mark <job> --rework
 """
 
 from __future__ import annotations
@@ -35,16 +35,16 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "shared"))
 import gate  # noqa: E402
+import jobs  # noqa: E402
 import paths  # noqa: E402
 
 # The one stage that imports across a sibling folder, and it goes through
-# paths.py like everything else — a literal "0 - selection" here would be the
-# sixth hardcoded stage path, in the file least likely to be grepped.
+# paths.py like everything else — a folder literal here would be the sixth
+# hardcoded stage path, in the file least likely to be grepped.
 sys.path.insert(0, str(paths.SELECTION_CODE_DIR))
 import rooms  # noqa: E402  — the single owner of NAME_RE
 
-NAME = "review-marca.html"
-STAGE = Path(__file__).resolve().parent.name
+NAME = gate.PAGE
 
 # How much of the photo around the mark the 1:1 crop shows, as a multiple of the
 # margin. 2 gives roughly a mark's-worth of wall on each side — enough to judge
@@ -65,9 +65,10 @@ def sort_key(stem: str) -> tuple:
     return (0, *got) if got else (1, stem, 0, 0)
 
 
-def write(job: Path, trios: "list[tuple[Path, Path, dict]]", wall: str,
-          missing: "list[str]", marks: "list | None" = None) -> Path:
-    """`trios` is (edit, final, facts) for every photo that has a mark."""
+def write(job: Path, folder: Path, trios: "list[tuple[Path, Path, dict]]",
+          wall: str, missing: "list[str]", marks: "list | None" = None) -> Path:
+    """`trios` is (edit, final, facts) for every photo that has a mark. The page
+    goes into the watermark folder, beside the finals it shows."""
     rows: "list[str]" = []
     open_room = open_amb = None
 
@@ -132,19 +133,19 @@ def write(job: Path, trios: "list[tuple[Path, Path, dict]]", wall: str,
         warn = (f'<p class="warn"><b>{len(missing)} foto(s) sem marca</b> e fora '
                 "desta página: " + gate.esc(", ".join(missing[:8]))
                 + (" …" if len(missing) > 8 else "")
-                + ". Rode <code>batch.py</code> de novo — é grátis.</p>")
+                + f". Rode <code>{gate.esc(paths.cmd('mark', jobs.number(job)))}</code> "
+                  "de novo — é grátis.</p>")
 
     glows = sum(1 for _, _, f in trios if f["glow"])
     brancas = sum(1 for _, _, f in trios if f["variant"] == "claro")
-    here = Path(__file__).resolve().parent
-    approve = paths.cmd(here / "batch.py", "--approve", "--job", job.name)
+    approve = paths.cmd("approve", jobs.number(job))
     # One string, two users: the band this page shows under `file://`, and
-    # `Abrir.command` beside it, which is that band's one-click version. See
+    # `Open.command` beside it, which is that band's one-click version. See
     # `gate.serve_note`.
-    reopen = paths.cmd(here / "batch.py", "--job", job.name, "--page-only")
-    gate.write_launcher(job, reopen)
+    reopen = paths.cmd("open", jobs.number(job))
+    gate.write_launcher(folder, reopen)
 
-    dest = job / NAME
+    dest = folder / NAME
     page = TEMPLATE.format(
         css=gate.BASE_CSS + OWN_CSS + gate.SERVE_CSS,
         js=gate.BASE_JS + gate.SERVE_JS,

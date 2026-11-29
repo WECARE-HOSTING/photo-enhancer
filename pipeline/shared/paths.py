@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Where the four stages are, and how to spell a command that runs one.
+"""Where everything is, and how to spell a command that runs a stage.
 
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "shared"))
     import paths
 
 Every script in this project imports this. Nothing else in the codebase may
-hold a stage-folder literal: five of them existed before the restructure, and
+hold a folder literal: five of them existed before the first restructure, and
 one — `develop.py`'s `INPUT_DIR = ROOT / "1 - input"` — was the dangerous kind,
-because the restructure reuses the numbers 1 and 2. A stale constant pointing
+because that restructure reused the numbers 1 and 2. A stale constant pointing
 at "1 - input" would have resolved to a folder that exists and is wrong, and
 nothing would have raised.
 
@@ -15,27 +15,33 @@ nothing would have raised.
 hardcoded `./_config/.venv/bin/python "<stage>/<script>.py"` strings in printed
 next-steps, argparse help and docstrings — including one baked inside the
 generated review page's JavaScript, which is what the Approve button puts on
-your clipboard. Derived from `__file__`, a printed command cannot outlive a
-rename; typed out by hand, it fails silently and confusingly.
+your clipboard. Typed out by hand, a printed command fails silently and
+confusingly the first time anything moves. Now every command a script prints or
+a page shows is a `./pe` line built here from one tuple, and `argv()` turns the
+same tuple into what the page's server spawns, so the two cannot disagree.
 
 ## Two roots
 
 `CODE_ROOT` is this repository: the scripts, `_config/`, the prompts. `DATA_ROOT`
-is where the shoots and the jobs are — `$PE_ROOT` when that is set, and the
-repository itself when it is not, which is every run there had been until the
-variable existed. Unset, the two are one folder and nothing here behaves any
-differently from before.
+is where the jobs are — `$PE_ROOT` when that is set, and the repository itself
+when it is not. Unset, the two are one folder.
 
-The stage scripts live inside the stage folders, so with the roots apart each
-stage is two places and has a constant for each: `EDIT_DIR` is where its jobs
-are, `EDIT_CODE_DIR` is where its `batch.py` is. Asking for the wrong one is
-silent in the usual case and wrong in the other — `EDIT_DIR / "batch.py"` names
-a file that is not there the moment the photographs are on another volume — so
-the rule is: a folder you read photographs from or write them to is `*_DIR`, a
-script you run or import is `*_CODE_DIR`. No script works out a root from its
-own `__file__`. That is for finding this module, for naming the script itself
-in a command and for importing the files beside it; anything that is data or
+The rule: a folder you read photographs from or write them to is under
+`DATA_ROOT`, a script you run or import is under `CODE_ROOT`. No script works out
+a root from its own `__file__`. That is for finding this module, for naming the
+script itself and for importing the files beside it; anything that is data or
 configuration is asked for here.
+
+## One folder per job
+
+    jobs/Job_0029_WC-00660-Casa-MAD-Alter/
+        job.md  gate.md
+        0_selection/  1_edit/  2_watermark/  3_delivery/
+
+A job is born at intake and never moves. **Its stage is the highest-numbered
+stage folder inside it** — nothing else records status — so these folder names
+are load-bearing, and only `jobs.enter()` may create one: a stray
+`mkdir(parents=True)` on an output path would fake an advance.
 
 `PE_ROOT` is read once, when this module is imported. `PE_FAKE` is asked about
 every time — see `fake()`.
@@ -49,8 +55,8 @@ import sys
 from pathlib import Path
 
 CODE_ROOT = Path(__file__).resolve().parent.parent.parent
-PIPELINE_DIR = CODE_ROOT / "pipeline"
-SHARED_DIR = PIPELINE_DIR / "shared"
+PIPELINE = CODE_ROOT / "pipeline"
+SHARED = PIPELINE / "shared"
 CONFIG_DIR = CODE_ROOT / "_config"
 
 # What `PE_ROOT` held when this module was imported. Kept because "was it set"
@@ -68,9 +74,8 @@ def _data_root() -> Path:
     Refuses a relative path and a folder that is not there, at import, in one
     line. A relative root would mean a different place from every working
     directory. A missing one is usually a volume that is not mounted, and there
-    the first `mkdir(parents=True)` on an output path — `fetch.py` and
-    `develop.py` each have one — would quietly start a second, empty pipeline
-    wherever the path happened to lead.
+    the first fetch would quietly start a second, empty pipeline wherever the
+    path happened to lead.
     """
     if not _PE_ROOT:
         return CODE_ROOT
@@ -84,47 +89,54 @@ def _data_root() -> Path:
 
 DATA_ROOT = _data_root()
 
-# The four stages, in the order a job passes through them. A job's folder
-# location IS its status — nothing else records it — so these names are
-# load-bearing and renaming one means renaming it here and nowhere else.
-#
-# Written once, on the code side, because that is where the folders always
-# exist; the data side takes the same names under its own root.
-SELECTION_CODE_DIR = PIPELINE_DIR / "0_selection"
-EDIT_CODE_DIR = PIPELINE_DIR / "1_edit"
-MARCA_CODE_DIR = PIPELINE_DIR / "2_watermark"
-COMPLETED_CODE_DIR = PIPELINE_DIR / "3_delivery"
+# ------------------------------------------------------------------- the data
 
-# P1b: code and data no longer share folder names. The data folders keep their
-# v1 names until the data layout changes.
-SELECTION_DIR = DATA_ROOT / "0 - selection"
-EDIT_DIR = DATA_ROOT / "1 - edit"
-MARCA_DIR = DATA_ROOT / "2 - marca dagua"
-COMPLETED_DIR = DATA_ROOT / "3 - completed"
+JOBS_DIR = DATA_ROOT / "jobs"
+INBOX_DIR = DATA_ROOT / "inbox"           # the only way in: `./pe fetch` adopts it
+INDEX = JOBS_DIR / "index.md"             # generated by `jobs.write_index()`
+INCOMING = JOBS_DIR / ".incoming"         # a delivery arriving, before it has a number
+TRASH = JOBS_DIR / ".trash"
 
-# The three that hold Job_NNNN folders. `0 - selection/` holds shoots, not
-# jobs — it is the one stage that receives and keeps.
-JOB_DIRS = (EDIT_DIR, MARCA_DIR, COMPLETED_DIR)
-STAGE_DIRS = (SELECTION_DIR, *JOB_DIRS)
+# The four stages, in the order a job passes through them, and the folder each
+# one owns inside a job. The labels are what `gate.md` records and what a person
+# reads; the folders are what the disk holds. Never use one for the other.
+STAGES = ("selection", "edit", "watermark", "delivery")
+STAGE_FOLDERS = {"selection": "0_selection", "edit": "1_edit",
+                 "watermark": "2_watermark", "delivery": "3_delivery"}
 
-# The two phases inside `1 - edit/`. They hold the stage's *tooling*, never a
-# job: a `Job_NNNN/` stays whole in `1 - edit/` with its photo, its `_edit` and
-# its `_log` side by side, because stages 2 and 3 find files by name in the job
-# folder and splitting it would hide them. Code, so they stay with the code.
-EDICAO_DIR = EDIT_CODE_DIR   # phase 1 — one fixed prompt, every photo
-RETOQUE_DIR = EDIT_CODE_DIR # phase 3 — one free instruction, one photo
 
-DROP_DIR = SELECTION_DIR / "drop"
+def stage_dir(job: Path, stage: str) -> Path:
+    """`<job>/<the stage's folder>`. Names it; never creates it."""
+    return Path(job) / STAGE_FOLDERS[stage]
+
+
+# ------------------------------------------------------------------- the code
+
+# One per stage, where its scripts are. The data side has its own folder of the
+# same number inside every job; these are never written into.
+SELECTION_CODE_DIR = PIPELINE / "0_selection"
+EDIT_CODE_DIR = PIPELINE / "1_edit"
+WATERMARK_CODE_DIR = PIPELINE / "2_watermark"
+DELIVERY_CODE_DIR = PIPELINE / "3_delivery"
+
+# Model input and the rules it is judged by. Two prompts that sit in one folder,
+# so each guards itself with its own marker — see `retouch.py`.
+RULES = SELECTION_CODE_DIR / "RULES.md"
+ROOMS_VOCAB = SELECTION_CODE_DIR / "ROOMS.md"
+ENHANCE_PROMPT = EDIT_CODE_DIR / "ENHANCE_PROMPT.md"
+RETOUCH_PROMPT = EDIT_CODE_DIR / "RETOUCH_PROMPT.md"
+
+ENV_FILE = CONFIG_DIR / ".env"
 LOGOS_DIR = CONFIG_DIR / "logos"
-SELETOR_DIR = SELECTION_CODE_DIR
 
-VENV_PY = "./_config/.venv/bin/python"
-
-# The same interpreter, absolute. `VENV_PY` is a *printed* command and is
-# relative on purpose — it is what you paste, and it reads as the project root.
-# A `subprocess` spawn cannot use it: it would resolve against whatever cwd the
-# parent happened to have. `serve.py` runs the stage scripts, so it needs this.
+# The interpreter, absolute: a `subprocess` spawn cannot use a relative one, which
+# would resolve against whatever cwd the parent happened to have.
 VENV_PY_ABS = CONFIG_DIR / ".venv" / "bin" / "python"
+
+# The one command line. `./pe` is the small wrapper at the repository root that
+# runs this file with the venv's interpreter.
+CLI = SHARED / "cli.py"
+PE = "./pe"
 
 
 def sandbox() -> bool:
@@ -172,17 +184,15 @@ def is_data(p: "Path | str") -> bool:
     The question every `rel()` has to ask before it shortens a path — this
     module's, and the ones `cull.py`, `develop.py`, `fetch.py` and `ingest.py`
     keep for themselves. A short path means "from the project root" when a
-    person reads it, but a script handed one back resolves it against the *data*
-    root. With the roots apart those are two folders, so a shoot or a job must
-    never be shortened: it is written out whole, the one spelling that means the
-    same place to both.
+    person reads it, but with the roots apart a job is not under the project
+    root at all, so it must never be shortened: it is written out whole, the
+    one spelling that means the same place from anywhere.
 
     Being outside the repository is not the test, and that is the trap. A data
     root can sit *inside* it — a sandbox kept in a subfolder — and then every job
-    is under both roots at once. Shortened against the code root there,
-    `job.md`'s `**Shoot:**` line names a folder that resolves to nowhere, and
-    the job is archived without its `originais/`, saying only that the shoot is
-    gone. When one root contains the other, a path belongs to the inner one.
+    is under both roots at once. Shortened against the code root there, a
+    printed path names the folder through a route no reader expects. When one
+    root contains the other, a path belongs to the inner one.
     """
     if DATA_ROOT == CODE_ROOT:
         return False
@@ -198,9 +208,8 @@ def rel(p: "Path | str") -> str:
     `../../..` chain that `Path.relative_to` would need.
 
     The project root is `CODE_ROOT`, because that is where commands are run
-    from. With `PE_ROOT` pointing elsewhere a shoot or a job is always printed
-    absolute — see `is_data()` — which is the form that names the same folder
-    from any directory, and the one every script accepts back as an argument.
+    from. With `PE_ROOT` pointing elsewhere a job is always printed absolute —
+    see `is_data()`.
     """
     p = Path(p)
     if is_data(p):
@@ -211,20 +220,24 @@ def rel(p: "Path | str") -> str:
         return str(p)
 
 
-def cmd(script: "Path | str", *args: str) -> str:
-    """The command that runs `script`, ready to paste.
+def cmd(verb: str, *args: "str | int") -> str:
+    """The command that runs `verb`, ready to paste: `./pe edit 29 --rework`.
 
-    Pass `Path(__file__)` from the calling script — that is what makes the
-    printed command track a folder rename for free. Arguments are quoted only
-    when they need it, so the common case stays readable.
-
-    The environment is not part of it. A command printed under `PE_ROOT` acts on
-    that data root only where the variable is still set, like any other.
+    Arguments are quoted only when they need it, so the common case stays
+    readable. The environment is not part of it: a command printed under
+    `PE_ROOT` acts on that data root only where the variable is still set, like
+    any other.
     """
-    parts = [VENV_PY, f'"{rel(script)}"']
+    parts = [PE, verb]
     parts += [a if a.startswith("-") and " " not in a else shlex.quote(a)
-              for a in args]
+              for a in map(str, args)]
     return " ".join(parts)
+
+
+def argv(verb: str, *args: "str | int") -> "list[str]":
+    """What `cmd(verb, *args)` runs, as a process list — the one thing the review
+    pages' server spawns. Run with the code root as the working directory."""
+    return [str(VENV_PY_ABS), str(CLI), verb, *map(str, args)]
 
 
 def notify(title: str, message: str, sound: bool = True) -> None:
@@ -237,18 +250,19 @@ def notify(title: str, message: str, sound: bool = True) -> None:
 
     Does nothing under `fake()`: a run on the stand-ins takes seconds, nobody
     has walked away from it, and a test suite that rings is a test suite that
-    gets muted.
+    gets muted. Nor anywhere but macOS, which is the only place the two tools
+    it calls exist.
     """
-    if fake():
+    if fake() or sys.platform != "darwin":
         return
     import subprocess
-    for argv in (["afplay", "/System/Library/Sounds/Glass.aiff"] if sound else None,
-                 ["osascript", "-e",
-                  f'display notification {json_str(message)} with title {json_str(title)}']):
-        if not argv:
+    for argv_ in (["afplay", "/System/Library/Sounds/Glass.aiff"] if sound else None,
+                  ["osascript", "-e",
+                   f'display notification {json_str(message)} with title {json_str(title)}']):
+        if not argv_:
             continue
         try:
-            subprocess.run(argv, check=False, timeout=10,
+            subprocess.run(argv_, check=False, timeout=10,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except Exception:                       # noqa: BLE001 — a courtesy, never a failure
             pass

@@ -5,9 +5,9 @@
     page = TEMPLATE.format(css=gate.BASE_CSS + OWN_CSS,
                            js=gate.BASE_JS + OWN_JS, ...)
 
-Three pages ask a human for a decision: `review-selection.html` (which photos),
-`review-edit.html` (is the edit right), `review-marca.html` (is the logo right).
-Their layouts genuinely differ — a 215px grid, a before/after pair, a 1:1 crop of
+Three pages ask a human for a decision, each a `review.html` in its own stage
+folder: selection (which photos), edit (is the edit right), watermark (is the
+logo right). Their layouts genuinely differ — a 215px grid, a before/after pair, a 1:1 crop of
 one corner — so this module deliberately does **not** own layout. It owns the
 palette, the clipboard, the lightbox and the wire format: the four things that
 had already drifted between the two pages that existed before.
@@ -34,7 +34,7 @@ the same one either way, and `SERVE_JS` calls it rather than composing anything
 of its own. See "the server, if any", below.
 
 The one-click route exists only on the served page, so a page opened from the disk
-now **says so** — a band at the top naming `Abrir.command`, the double-clickable
+now **says so** — a band at the top naming `Open.command`, the double-clickable
 launcher this module writes beside every page, which reopens it served. The band
 and the launcher are one pair on purpose: see `serve_note()`.
 
@@ -76,16 +76,13 @@ import paths  # noqa: E402  — the only speller of a stage command, for the lau
 NAME = "gate.txt"
 RECORD = "gate.md"
 PICKS = "picks.txt"
-LAUNCHER = "Abrir.command"
+LAUNCHER = "Open.command"
 
-# The three pages, named in one place. Each stage's own writer holds the layout;
-# this is only so a script can name a sibling stage's page in a message without
-# importing it — `develop.py` telling you where `picks.txt` comes from, for one.
-PAGES = {
-    "selection": "review-selection.html",
-    "edit": "review-edit.html",
-    "marca": "review-marca.html",
-}
+# The page, named in one place. Every stage writes it into its own folder under
+# this one name; each stage's own writer holds the layout. Named here so a script
+# can point at a sibling stage's page in a message without importing it —
+# `develop.py` telling you where `picks.txt` comes from, for one.
+PAGE = "review.html"
 
 # Options a comment may carry, e.g. `# variant=claro`. Stripped out of the text
 # the human sees again, and handed to the stage as instructions for the re-run.
@@ -206,25 +203,44 @@ def ensure_stub(job_dir: Path, page: str, job: str) -> Path:
 
 
 # ------------------------------------------------------------ the audit trail
+#
+# `gate.md` lives at the job's root, one file for every stage: a job's whole run
+# of human decisions in order, labelled by stage. `gate.txt`, the page and the
+# launcher live in the stage folder they belong to. So every function below takes
+# the job root, and the label is one of `paths.STAGES` — never a folder name,
+# which is a thing that moves.
+
+def cell(text: str) -> str:
+    """Make free text safe for a markdown table cell.
+
+    `|` becomes U+2223 DIVIDES rather than `\\|`. A backslash escape would need
+    an unescape step on the way out, and every reader of these tables would have
+    to remember it — so the escape would exist only to be forgotten.
+    Substituting a lookalike keeps the file honest at a glance and costs one
+    codepoint.
+    """
+    return " ".join(str(text).replace("|", "∣").split())
+
 
 def fold(job_dir: Path, stage: str, round_n: int, marks: "list[Mark]",
          approved: int, by: str = "") -> Path:
     """Append one gate pass to `gate.md`, the job's permanent record.
 
-    Called **before** the scratch files are deleted and before the job moves.
+    Called **before** the scratch files are deleted and before the job moves on.
     Until this existed, `approve()` unlinked `review.html` and `rework.txt` and
     then archived — destroying the rejection history at the exact moment it
     became permanent.
     """
-    import ledger                                   # for cell(): `|` -> U+2223
-
+    if stage not in paths.STAGES:
+        raise ValueError(f"{stage!r} is not a stage label — one of {paths.STAGES}")
     path = Path(job_dir) / RECORD
     if not path.exists():
         path.write_text(
             f"# {Path(job_dir).name} — registro dos portões\n\n"
             "_Cada decisão humana por que este trabalho passou, da mais antiga "
             "para a mais nova.\nEscrito pelo script do estágio quando ele dobra "
-            f"o `{NAME}`; o pipeline nunca lê este\narquivo de volta. "
+            f"o `{NAME}`. O pipeline lê este arquivo de\nvolta para contar as "
+            "rodadas e mostrar na página o que já foi pedido de cada\nfoto. "
             "Edite à vontade — é um registro, não uma trava._\n",
             encoding="utf-8")
 
@@ -238,10 +254,10 @@ def fold(job_dir: Path, stage: str, round_n: int, marks: "list[Mark]",
     if marks:
         out += ["", "| Foto | Decisão | Comentário |", "|---|---|---|"]
         for m in marks:
-            note = ledger.cell(m.comment) or "—"
+            note = cell(m.comment) or "—"
             if m.opts:
                 note += " · " + " ".join(f"`{k}={v}`" for k, v in m.opts.items())
-            out.append(f"| `{ledger.cell(m.key)}` | "
+            out.append(f"| `{cell(m.key)}` | "
                        f"{'volta' if m.back else 'ok'} | {note} |")
     else:
         out.append("\n_Aprovado sem comentários._")
@@ -267,7 +283,7 @@ DECISION_RE = re.compile(r"^\| `([^`]+)` \| (volta|ok) \| (.*?) \|\s*$", re.M)
 def passes(job_dir: Path, stage: str = "") -> "list[Pass]":
     """Every gate round this job has been through, oldest first.
 
-    The complement to `<name>_log.md` on `review-edit.html`: a photograph that
+    The complement to `<name>_log.md` on the edit page: a photograph that
     was kept with a note, or one whose retouch *failed*, has a row here and no
     retouch block there. "This is what you asked, and nothing came back" is
     exactly what the page has to be able to say.
@@ -616,16 +632,20 @@ def serve_note(command: str) -> str:
     served page must not flash a warning it is about to take away. The command is
     baked into the HTML at write time because under `file://` there is nothing to
     ask — the `actions` registry only exists on the other route.
+
+    The sentence naming the launcher is left out where `write_launcher()` writes
+    none, so the band never points at a file that is not there.
     """
+    how = (f'<span class="how">De um clique: <b>{esc(LAUNCHER)}</b>, nesta mesma '
+           'pasta — duplo clique no Finder e esta página reabre servida, com os '
+           'botões.</span>') if sys.platform == "darwin" else ""
     return (
         '<div id="srvoff" hidden>'
         '<b>Esta página foi aberta do disco.</b> Por isso os botões de um clique '
         '(«Refazer as marcadas», «Aprovar…») não estão aqui: eles falam com o '
         'servidor que o comando abaixo levanta. Os botões de copiar continuam '
         'funcionando como sempre — copie, cole no arquivo ao lado, rode o comando.'
-        f'<span class="how">De um clique: <b>{esc(LAUNCHER)}</b>, nesta mesma '
-        'pasta — duplo clique no Finder e esta página reabre servida, com os '
-        'botões.</span>'
+        + how +
         f'<code id="srvcmd">{esc(command)}</code>'
         '<button type="button" onclick="srvCopyCmd()">Copiar o comando</button>'
         '<span id="srvcmdhint"></span></div>')
@@ -901,29 +921,28 @@ def header_line(page: str, job: str) -> str:
 # ---------------------------------------------------------------- the launcher
 
 def launcher_body(command: str) -> str:
-    """The `Abrir.command` script, verbatim.
+    """The `Open.command` script, verbatim.
 
-    `${0:A:h:h:h}` is zsh for "this file's absolute path, up three": the job or
-    shoot folder, its stage folder, the project root. Deriving the root instead of
+    `${0:A:h:h:h:h}` is zsh for "this file's absolute path, up four": the stage
+    folder, the job, `jobs/`, the project root. Deriving the root instead of
     baking it means the file survives the whole project being moved or renamed,
     and keeps the command inside it the *relative* one you would type from the
-    root — which is `paths.cmd()`, the only speller of a stage command here.
+    root — which is `paths.cmd()`, the only speller of a command here.
 
     A double-click has no terminal standing by to explain itself afterwards, so
     the one failure worth catching — this file copied elsewhere, or the folder
     dragged out of the project — says so on screen and waits for a keypress before
     the window closes. That message carries the command inside a **quoted**
-    heredoc: `paths.cmd()` returns double quotes around the script path and
-    `shlex.quote` can add single ones (a shoot named `Casa d'Água`), and
-    `<<'ABRIR-FIM'` is the one construct where neither is parsed. A `print` or an
+    heredoc: `paths.cmd()` can return single quotes around an argument, and
+    `<<'OPEN-END'` is the one construct where none is parsed. A `print` or an
     `echo` here breaks on the first quote.
 
-    `exec` makes Python *be* the process, so the Terminal's Ctrl-C lands straight
-    in `serve_forever()`'s KeyboardInterrupt with no shell left over to confuse
-    the exit code.
+    `exec` makes `./pe` *be* the process, so the Terminal's Ctrl-C lands straight
+    in the page server's KeyboardInterrupt with no shell left over to confuse the
+    exit code.
 
-    **With the photographs under `PE_ROOT`, "up three" is the wrong folder** — it
-    lands on the data root, which has no python in it. There the project root is
+    **With the jobs under `PE_ROOT`, "up four" is the wrong folder** — it lands
+    on the data root, which has no `./pe` in it. There the project root is
     written into the file instead, and `PE_ROOT` is exported for the command: a
     double-click starts from Finder's environment, not from the shell that wrote
     this, and without it the page would reopen on whatever data root the
@@ -931,7 +950,7 @@ def launcher_body(command: str) -> str:
     a launcher that sits outside the project could never have derived them.
     """
     if paths.DATA_ROOT == paths.CODE_ROOT:
-        go_home = 'cd "${0:A:h:h:h}" || exit 1'
+        go_home = 'cd "${0:A:h:h:h:h}" || exit 1'
     else:
         go_home = (f"cd {shlex.quote(str(paths.CODE_ROOT))} || exit 1\n"
                    f"export PE_ROOT={shlex.quote(str(paths.DATA_ROOT))}")
@@ -943,15 +962,15 @@ def launcher_body(command: str) -> str:
 #
 # Gerado. Qualquer edição aqui se perde na próxima vez.
 {go_home}
-if [ ! -x "{paths.VENV_PY}" ]; then
-  cat >&2 <<'ABRIR-FIM'
-error: este atalho não achou o python do projeto a partir da pasta acima.
+if [ ! -x "{paths.PE}" ]; then
+  cat >&2 <<'OPEN-END'
+error: este atalho não achou o comando ./pe do projeto a partir da pasta acima.
        Ele só vale de dentro do projeto. Se você copiou este arquivo para outro
        lugar, ou arrastou a pasta para fora, rode na raiz do projeto:
 
          {command}
 
-ABRIR-FIM
+OPEN-END
   printf 'Enter para fechar '
   read -r _
   exit 1
@@ -960,8 +979,12 @@ exec {command}
 """
 
 
-def write_launcher(folder: Path, command: str) -> Path:
-    """Write `Abrir.command` beside the page, executable. Returns its path.
+def write_launcher(folder: Path, command: str) -> "Path | None":
+    """Write `Open.command` beside the page, executable. Returns its path.
+
+    Only on macOS: a `.command` is what Finder runs on a double-click, and the
+    script is zsh. Elsewhere nothing is written and None comes back — the band
+    on the page still prints the command, which is the part that works anywhere.
 
     Through a temporary and `os.replace`, like every other file this pipeline
     writes: a double-click that caught a half-written script would run half a
@@ -969,6 +992,8 @@ def write_launcher(folder: Path, command: str) -> Path:
     file is never visible without its executable bit — Finder offers to open a
     non-executable `.command` in TextEdit, which is a confusing dead end.
     """
+    if sys.platform != "darwin":
+        return None
     dest = Path(folder) / LAUNCHER
     scratch = dest.with_name(dest.name + ".new")
     try:

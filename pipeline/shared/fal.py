@@ -12,7 +12,7 @@ phase 1 sends the source photo with a fixed prompt, phase 3 sends the edit plus
 the original with the human's own sentence. That difference is the whole point
 of the two folders, so it lives there; the journey lives here.
 
-It lives in `_config/` rather than in either folder because `retoque.py`
+It lives in `pipeline/shared/` rather than beside either phase because `retouch.py`
 importing `enhance.py` would make phase 3 depend on phase 1, and the two would
 stop being independent contracts — which is the reason they were split.
 
@@ -365,8 +365,8 @@ def download(url: str, dest: Path, attempts: int = 3) -> None:
 # What stands behind the door under `PE_FAKE=1`. No network, no key, no cost —
 # and afterwards the same files in the job folder that a real run leaves, so
 # everything downstream of the API runs against the real thing: the logs and
-# what `retoque.py` reads back out of them, the review page, the gate, the
-# watermark, the archive. Only the model is missing.
+# what `retouch.py` reads back out of them, the review page, the gate, the
+# watermark, the delivery. Only the model is missing.
 #
 # The CDN is a folder, `<data root>/.fake-fal/`. An upload is a file in it,
 # named by the hash of its own bytes so the same photograph gets the same URL on

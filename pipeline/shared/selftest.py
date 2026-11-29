@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
 """The whole pipeline, end to end, on a delivery nobody photographed.
 
-    ./_config/.venv/bin/python pipeline/shared/selftest.py
+    ./pe selftest
     ./_config/.venv/bin/python pipeline/shared/selftest.py -v --keep /tmp/pe-sb --snapshot run.json
 
 It builds a sandbox — a data root holding `.pe-sandbox` — paints a
-photographer's delivery into its `0 - selection/drop/` with Pillow, and drives
-the real command lines, as subprocesses, through all four stages on the local
-stand-ins (`PE_FAKE=1`; see "the fake" in `fal.py`, and `vision.ask`). Each step
-checks what came out — which files, where, under which name, how many, what the
-records say — and, where something has to be refused, that it is refused in its
-own words with nothing changed. One line per step, `ok` or `FAIL` with the tail
-of what the script said; exit 0 when every step held, 1 when one did not.
+photographer's delivery into its `inbox/` with Pillow, and drives the real
+command line, `./pe`, verb by verb, as subprocesses, through all four stages on
+the local stand-ins (`PE_FAKE=1`; see "the fake" in `fal.py`, and `vision.ask`).
+Each step checks what came out — which files, in which of the job's stage
+folders, under which name, how many, what the records say, what `./pe` says is
+next — and, where something has to be refused, that it is refused in its own
+words with nothing changed. One line per step, `ok` or `FAIL` with the tail of
+what the command said; exit 0 when every step held, 1 when one did not.
 
 **It asserts structure, never quality.** The edits it gets back are its own
 uploads with a magenta corner. Whether a photograph is good is a question for a
@@ -25,14 +26,15 @@ first on `PYTHONPATH` that ends the process the moment anything imports it.
 Under the fakes nothing should import it, so one that went around the `fal.py`
 choke point dies with exit 97 instead of billing. It exits rather than raising:
 the callers catch `Exception` per photo, and would report one failed photo and
-carry on. `--no-serve` goes to every stage that has it and output is captured,
-so no child can sit in a server waiting for a Ctrl-C nobody will press.
+carry on. `--no-serve` goes to every verb that serves a page and output is
+captured, so no child can sit in a server waiting for a Ctrl-C nobody will press.
 
 ## The delivery, and what each part of it is for
 
 All of it inside `WC-00123 - Casa Teste/`, the folder a Drive download wraps a
 delivery in — and `WC-` plus digits is a WeCare reference, while `wc` really is
-a synonym of BANHEIRO. Nothing in that name may ever become a room.
+a synonym of BANHEIRO. Nothing in that name may ever become a room. It is also
+the job's name: the job is born as `Job_0029_WC-00123-Casa-Teste`.
 
 - `2_Sala Cobertura_11.JPG` and friends: rooms named the way photographers name
   them, four or more per room, so the delivery profiles as type B and the quota
@@ -49,54 +51,68 @@ behind the mark in `6_Banheiro_3` are busy enough to turn the glow on.
 
 ## The steps
 
-1. `fetch.py --name` adopts the drop; refused without `--name`, and with
-   nothing left to adopt.
-2. `cull.py` three ways: classifying (the default), `--vision`, and the free
-   `--no-classify` after `ambientes.md` is edited the way the sheet's
-   'Salvar e re-cortar' writes it — one photo moved to another room, one sent to
-   a second room of the same kind.
-3. `picks.txt` exactly as the sheet writes it, one line carrying a note; a
-   re-run with `--vision` reads it back and it outranks the ranking pass.
-4. `develop.py` mints `1 - edit/Job_0001/`; the rest goes to `developed/`.
-5. `pipeline/1_edit/batch.py`: every photo gets `_edit.jpg` and `_log.md`.
-6. One `_edit.jpg` deleted: `--approve` refuses, a re-run does only that one.
-7. `gate.txt` as the edit page writes it: a mark with no sentence is refused,
-   so are `+` notes alone; then one retouch, the old edit shelved as `_edit_r1`.
-8. `--approve` is refused while `gate.txt` sends a photo back; cleared, it
-   moves the job on and takes the page and the shelved edits with it.
-9. `pipeline/2_watermark/batch.py`: every photo marked; `--rework` forces the other
-   ink on one photo and touches no other; `--rebrand` re-marks all.
-10. `--approve` archives it with `originais/` and an `index.md` row, and
-    `archive.py --check` agrees; `--return` brings it back, and it goes again.
-11. The parsers on awkward input: `gate.parse`, `gate.picks`,
+1. `fetch` adopts the inbox and the job is born, numbered after v1's last;
+   refused without `--name`, and with nothing left to adopt.
+2. At selection, the verbs of the later stages are refused, naming the stage
+   the job is at and the command that applies.
+3. `select`: classified and ranked through the fake vision.
+4. `select --free` after `rooms.md` is edited the way the sheet's 'Salvar e
+   re-cortar' writes it — one photo moved to another room, one sent to a second
+   room of the same kind.
+5. `picks.txt` exactly as the sheet writes it, one line carrying a note; a full
+   `select` reads it back and it outranks the ranking pass.
+6. `develop` with a pick that cannot be read: nothing built, no `.partial` left.
+7. `develop` builds `1_edit/`; refused again at edit; `--force` rebuilds it
+   byte for byte and touches nothing in `0_selection/`.
+8. `edit`: every photo gets `_edit.jpg` and `_log.md`.
+9. One `_edit.jpg` deleted: `approve` refuses, `develop --force` refuses over
+   the paid edits, a re-run does only the missing one.
+10. `gate.txt` as the edit page writes it: a mark with no sentence is refused,
+    so are `+` notes alone; then one retouch, the old edit shelved as `_edit_r1`.
+11. `edit --approve` and `mark` are refused; `approve` is refused while
+    `gate.txt` sends a photo back; cleared, it opens the watermark stage and
+    takes the page and the shelved edits with it.
+12. `mark`: every photo marked; `--rework` forces the other ink on one photo
+    and touches no other; `--rebrand` re-marks all.
+13. `approve` at watermark moves every final into `3_delivery/`; the job is at
+    delivery and the stage verbs are refused there.
+14. A second delivery that comes up short exits 3 and stays in
+    `jobs/.incoming/`, not a job; completed and fetched again it is `Job_0030`,
+    and `fetch --job` adds to it — and to no job past selection.
+15. The parsers on awkward input: `gate.parse`, `gate.picks`,
     `rooms.read_catalog`, the label-to-room mapping (the property code, an
-    accent in NFC and NFD, an unlabelled `IMG`), and develop's filename lookup.
-    They run in a child started from this same file with `--parsers-in DIR`, so
-    they are imported under the sandbox's guards like every stage is.
+    accent in NFC and NFD, an unlabelled `IMG`), develop's filename lookup, the
+    job folder's slug and the printed command. They run in a child started
+    through `./pe selftest --parsers-in DIR`, so they are imported under the
+    sandbox's guards like every stage is.
 
-The files it writes in place of a person — `picks.txt`, `ambientes.md`,
-`gate.txt` — are composed from the review page it just got back, by the rules
-of that page's own JavaScript, and written the way `serve.write_file` writes
-what a page sends: byte for byte what the button would have produced.
+The files it writes in place of a person — `picks.txt`, `rooms.md`, `gate.txt` —
+are composed from the review page it just got back, by the rules of that page's
+own JavaScript, and written the way `serve.write_file` writes what a page sends:
+byte for byte what the button would have produced.
 
 ## Options
 
 `-v` prints every child's output. `--keep DIR` builds the sandbox in `DIR`
 (which must not exist, or be empty) and leaves it there. `--snapshot FILE`
-writes a JSON description of the sandbox at six checkpoints — after the cull,
-the develop, the first edit run, the retouch, the marking with its forced ink
-(before `--rebrand` undoes it), and at the end: every file's path, size and
-sha256, image dimensions, and for text files the content, with timestamps,
-durations and the sandbox and code paths replaced by placeholders. The size and
-hash of a text file are of that normalised text, and the text itself is kept
-once, under `texts`, by that hash. Two runs on one machine produce the same
-snapshot, which is what makes it a baseline to compare a refactor against.
+writes a JSON description of the sandbox at six checkpoints — after the
+selection, the develop, the first edit run, the retouch, the marking with its
+forced ink (before `--rebrand` undoes it), and at the end: every file's path,
+size and sha256, image dimensions, and for text files the content, with
+timestamps, durations and the sandbox and code paths replaced by placeholders.
+The size and hash of a text file are of that normalised text, and the text
+itself is kept once, under `texts`, by that hash. Two runs on one machine
+produce the same snapshot. `--golden FILE` compares every photograph in the
+job's stage folders, at each checkpoint, with a snapshot taken from the v1
+layout, matched by file name: each must be byte-identical to one of the same
+name there, and a v1 photograph with no match must be one this layout dropped by
+design (`developed/`, `originais/`).
 
 ## Not covered
 
-RAW files and brackets (the delivery is JPEG only), `fetch.py`'s links, zips and
+RAW files and brackets (the delivery is JPEG only), `fetch`'s links, zips and
 rclone remotes, the review pages' JavaScript and the local server behind their
-buttons, `--purge-source`, and anything a real model would do.
+buttons, and anything a real model would do.
 """
 
 import sys
@@ -115,29 +131,27 @@ import tempfile  # noqa: E402
 import time  # noqa: E402
 import unicodedata  # noqa: E402
 import zlib  # noqa: E402
+from collections import defaultdict  # noqa: E402
 from html.parser import HTMLParser  # noqa: E402
-from pathlib import Path  # noqa: E402
+from pathlib import Path, PurePosixPath  # noqa: E402
 
 from PIL import Image, ImageDraw  # noqa: E402
 
 CODE_ROOT = Path(__file__).resolve().parent.parent.parent
-VENV_PY = "./_config/.venv/bin/python"          # run from CODE_ROOT, as documented
+PE = "./pe"                                     # run from CODE_ROOT, as documented
 
-# The v1 layout under test, spelled out rather than read from `paths.py`: this
+# The layout under test, spelled out rather than read from `paths.py`: this
 # file checks where things land, and asking the code under test where that is
 # would make the check agree with whatever mistake it made.
-S0, S1, S2, S3 = "0 - selection", "1 - edit", "2 - marca dagua", "3 - completed"
-# P1b: the code lives in pipeline/, the data folders keep their v1 names. The
-# gate.md stage label is the code folder's name, hence C0..C3 in those checks.
-C0, C1, C2, C3 = ("pipeline/0_selection", "pipeline/1_edit",
-                  "pipeline/2_watermark", "pipeline/3_delivery")
-FETCH, CULL, DEVELOP = f"{C0}/fetch.py", f"{C0}/cull.py", f"{C0}/develop.py"
-EDIT, MARCA, ARCHIVE = f"{C1}/batch.py", f"{C2}/batch.py", f"{C3}/deliver.py"
+JOBS, INBOX = "jobs", "inbox"
+S0, S1, S2, S3 = "0_selection", "1_edit", "2_watermark", "3_delivery"
 SENTINEL = ".pe-sandbox"
 DEAD_PROXY = "http://127.0.0.1:9"
 
 SHOOT = "WC-00123 - Casa Teste"
-JOB = "Job_0001"
+N = "29"                                        # v1 ended at Job_0028
+JOB = "Job_0029"
+JOB_DIR = "Job_0029_WC-00123-Casa-Teste"
 AREA = unicodedata.normalize("NFD", "Área de Serviço")
 
 # --------------------------------------------------------------- the delivery
@@ -178,6 +192,7 @@ PICK_NOTE = "luz da janela, a melhor das cinco"
 PICKS = ["2_Sala Cobertura_11.JPG", "IMG_4821.JPG", "3_Cozinha_2.JPG",
          "4_Suíte 1_1.JPG", "5_Quarto_1.JPG", "5_Quarto_4.JPG",
          "6_Banheiro_3.JPG", "DSC_0101.JPG"]        # + the near-duplicate's second frame
+UNREADABLE = "3_Cozinha_2.JPG"                      # broken on purpose in step 6
 ASK = "a luminária da mesa lateral sumiu, devolva ela acesa"
 KEEP_NOTE = "a bancada clareou um pouco, mas passa"
 INK_NOTE = "a marca some contra o teto"
@@ -251,10 +266,10 @@ def paint(dest: Path, f: dict, minute: int) -> None:
     im.save(dest, "JPEG", quality=90, exif=exif)
 
 
-def delivery(drop: Path) -> "list[dict]":
+def delivery(inbox: Path) -> "list[dict]":
     files = plan()
     for minute, f in enumerate(files):
-        paint(drop / SHOOT / f["rel"], f, minute)
+        paint(inbox / SHOOT / f["rel"], f, minute)
     return files
 
 
@@ -265,7 +280,7 @@ def delivery(drop: Path) -> "list[dict]":
 # the way that JavaScript reads it, and compose the same bytes.
 
 class Sheet(HTMLParser):
-    """`review-selection.html`: its tiles, room headings, notes and payload."""
+    """The contact sheet's `review.html`: tiles, room headings, notes, payload."""
 
     def __init__(self, path: Path):
         super().__init__(convert_charrefs=True)
@@ -315,7 +330,7 @@ class Sheet(HTMLParser):
 
 
 class GatePage(HTMLParser):
-    """`review-edit.html` / `review-marca.html`: the checkboxes in page order —
+    """The edit and watermark `review.html`: the checkboxes in page order —
     what `boxes()` in `gate.BASE_JS` walks — the ink radios, and GATE_HEADER."""
 
     def __init__(self, path: Path):
@@ -434,10 +449,10 @@ def table_rows(text: str, width: int) -> "list[list[str]]":
     return rows
 
 
-def catalog(shoot: Path) -> "dict[str, dict]":
-    """`ambientes.md`, by filename."""
+def catalog(sel: Path) -> "dict[str, dict]":
+    """`rooms.md`, by filename."""
     out = {}
-    for c in table_rows((shoot / "ambientes.md").read_text(encoding="utf-8"), 7):
+    for c in table_rows((sel / "rooms.md").read_text(encoding="utf-8"), 7):
         if c[4] != "Arquivo":
             out[c[4].strip("`")] = {"ambiente": c[0], "visto": c[1], "sala": c[2],
                                     "label": c[3], "source": c[5], "note": c[6]}
@@ -448,7 +463,7 @@ def selection_picks(path: Path) -> "set[str]":
     return set(re.findall(r"^\| \d+ \| `([^`]+)` \|", path.read_text(encoding="utf-8"), re.M))
 
 
-def marca_inks(path: Path) -> "dict[str, str]":
+def inks_of(path: Path) -> "dict[str, str]":
     return dict(re.findall(r"^\| `([^`]+)` \| (escuro|claro) \|",
                            path.read_text(encoding="utf-8"), re.M))
 
@@ -477,6 +492,7 @@ TEXT_EXTS = {".md", ".txt", ".html", ".command"}
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
 
 ISO_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\+00:00)?")
+STAMP_RE = re.compile(r"\b\d{8}T\d{6}Z\b")
 LOCAL_RE = re.compile(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}")
 DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
 DAY_MONTH_RE = re.compile(r"\b\d{2}/\d{2} \d{2}:\d{2}\b")
@@ -488,11 +504,12 @@ def normalise(text: str, sandbox: Path) -> str:
 
     The sandbox first: it may sit inside the code root, and replacing the outer
     path first would leave the inner one unrecognisable. Each root also in the
-    form `shlex.quote` gives it on its own — `Abrir.command` exports `PE_ROOT`
+    form `shlex.quote` gives it on its own — `Open.command` exports `PE_ROOT`
     that way — so a root with a space in it reads like one without."""
     for root, mark in ((sandbox, "<SANDBOX>"), (CODE_ROOT, "<CODE>")):
         text = text.replace(shlex.quote(str(root)), mark).replace(str(root), mark)
     text = ISO_RE.sub("<ISO>", text)
+    text = STAMP_RE.sub("<STAMP>", text)
     text = LOCAL_RE.sub("<LOCAL>", text)
     text = DATE_RE.sub("<DATE>", text)
     text = DAY_MONTH_RE.sub("<DAY>", text)
@@ -521,6 +538,59 @@ def describe(sandbox: Path, texts: "dict[str, str]") -> "dict[str, dict]":
     return files
 
 
+def photographs(sandbox: Path) -> "dict[str, str]":
+    """Every image under `jobs/`, by path, with the sha256 of its bytes."""
+    root = sandbox / JOBS
+    return {p.relative_to(sandbox).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in sorted(root.rglob("*"))
+            if p.is_file() and p.suffix.lower() in IMAGE_EXTS}
+
+
+# What the v1 layout held that this one does not, on purpose: the unpicked
+# photographs developed at 2400px, and the archive's copy of the whole delivery.
+# The camera originals travel with the job instead.
+BY_DESIGN = ("/developed/", "/originais/")
+
+
+def against_golden(golden: dict, captured: "dict[str, dict[str, str]]"
+                   ) -> "tuple[list[str], int, int]":
+    """(problems, photographs matched, v1 photographs dropped by design).
+
+    By file name, because job numbers and folders differ by design: each
+    photograph here must be byte-identical to one of the same name in the golden
+    checkpoint of the same name, and each golden photograph must be matched here
+    or sit in a folder this layout dropped. `.fake-fal/` is the fakes' own
+    scratch, not a photograph of the job, and is left out on both sides."""
+    problems, matched, dropped = [], 0, 0
+    theirs_by_cp = {c["name"]: c["files"] for c in golden["checkpoints"]}
+    for cp, mine in captured.items():
+        if cp not in theirs_by_cp:
+            problems.append(f"[{cp}] the golden has no such checkpoint")
+            continue
+        theirs = {path: e["sha256"] for path, e in theirs_by_cp[cp].items()
+                  if "image" in e and not path.startswith(".fake-fal/")}
+        have, want = defaultdict(set), defaultdict(set)
+        for path, h in mine.items():
+            have[PurePosixPath(path).name].add(h)
+        for path, h in theirs.items():
+            want[PurePosixPath(path).name].add(h)
+        for path, h in mine.items():
+            name = PurePosixPath(path).name
+            if h in want.get(name, ()):
+                matched += 1
+            else:
+                problems.append(f"[{cp}] {path}: "
+                                + ("differs from v1" if name in want else "not in v1"))
+        for path, h in theirs.items():
+            if h in have.get(PurePosixPath(path).name, ()):
+                continue
+            if any(d in "/" + path for d in BY_DESIGN):
+                dropped += 1
+            else:
+                problems.append(f"[{cp}] {path}: in v1, not here")
+    return problems, matched, dropped
+
+
 # ------------------------------------------------------------------ running
 
 class Fail(Exception):
@@ -532,22 +602,42 @@ def check(cond, why: str) -> None:
         raise Fail(why)
 
 
+def next_line(p) -> str:
+    """The `next:` the last status in a `./pe` run's output names, or what the
+    status says instead when there is no command to run."""
+    found = re.findall(r"^  next: (.+?)   (\S+) · ", p.stdout, re.M)
+    if found:
+        return found[-1][0]
+    said = re.findall(r"^  (approved — waiting for delivery)$", p.stdout, re.M)
+    return said[-1] if said else ""
+
+
+def hashes(folder: Path) -> "dict[str, str]":
+    return {p.relative_to(folder).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in sorted(folder.rglob("*")) if p.is_file()}
+
+
 class Test:
-    def __init__(self, sandbox: Path, scratch: Path, verbose: bool, snapshot: bool):
+    def __init__(self, sandbox: Path, scratch: Path, verbose: bool, snapshot: bool,
+                 golden: bool):
         self.sb = sandbox
         self.scratch = scratch
         self.verbose = verbose
-        self.shoot = sandbox / S0 / SHOOT
+        self.job = sandbox / JOBS / JOB_DIR
+        self.sel, self.edit, self.wm, self.dl = (self.job / s for s in (S0, S1, S2, S3))
         self.state: dict = {}
         self.last = None
         self.checkpoints: "list[dict]" = []
         self.texts: "dict[str, str]" = {}
         self.snapshot = snapshot
+        self.golden = golden
+        self.photos: "dict[str, dict[str, str]]" = {}
         poison = scratch / "poison"
         poison.mkdir()
         (poison / "fal_client.py").write_text(POISON, encoding="utf-8")
         drop = {"FAL_KEY", "PE_ROOT", "PE_FAKE", "PYTHONPATH", "PYTHONHOME",
-                "PYTHONSTARTUP", "PHOTO_ENHANCER_CHILD", "NO_PROXY", "no_proxy"}
+                "PYTHONSTARTUP", "PHOTO_ENHANCER_CHILD", "NO_PROXY", "no_proxy",
+                "PE_HOST", "PE_PORT"}
         self.env = {k: v for k, v in os.environ.items() if k not in drop}
         self.env.update(PE_ROOT=str(sandbox), PE_FAKE="1", PYTHONPATH=str(poison),
                         PYTHONDONTWRITEBYTECODE="1", PYTHONIOENCODING="utf-8")
@@ -555,22 +645,31 @@ class Test:
                   "http_proxy", "https_proxy", "all_proxy"):
             self.env[k] = DEAD_PROXY
 
-    def job(self, stage: str) -> Path:
-        return self.sb / stage / JOB
-
-    def run(self, script: str, *args: str, code: "int | None" = 0):
-        argv = [VENV_PY, script, *args]
+    def pe(self, verb: str, *args: str, code: "int | None" = 0):
+        """`./pe <verb> <args>` from the project root, as a person types it."""
+        argv = [PE, verb, *args]
         p = subprocess.run(argv, cwd=CODE_ROOT, env=self.env, capture_output=True,
                            text=True, encoding="utf-8", errors="replace", timeout=300)
         self.last = (argv, p)
         if self.verbose:
-            print(f"    $ {self.show(' '.join(argv[1:]))}   -> exit {p.returncode}")
+            print(f"    $ {self.show(' '.join(argv))}   -> exit {p.returncode}")
             for line in (p.stdout + p.stderr).rstrip().splitlines():
                 print("      " + self.show(line))
-        if p.returncode == 97:
-            raise Fail(f"{script} imported fal_client — a call went around fal.py")
+        if p.returncode == 97 or "fal.py choke point leaked" in p.stderr:
+            raise Fail(f"./pe {verb} imported fal_client — a call went around fal.py")
         if code is not None and p.returncode != code:
-            raise Fail(f"{script} {' '.join(args)} exited {p.returncode}, expected {code}")
+            raise Fail(f"./pe {verb} {' '.join(args)} exited {p.returncode}, expected {code}")
+        return p
+
+    def refused(self, verb: str, *args: str, code: int, says: str):
+        """A verb that must be refused: its exit, its words, and nothing changed
+        anywhere in the job."""
+        before = hashes(self.job)
+        p = self.pe(verb, *args, code=code)
+        check(says in p.stderr, f"./pe {verb} {' '.join(args)} was not refused with {says!r}")
+        check(f"FAILED {verb} {JOB} (exit {code})" in p.stdout,
+              f"./pe {verb} did not end with its FAILED line")
+        check(hashes(self.job) == before, f"the refused ./pe {verb} changed the job")
         return p
 
     def show(self, text: str) -> str:
@@ -581,59 +680,98 @@ class Test:
             return ""
         argv, p = self.last
         lines = (p.stdout + p.stderr).rstrip().splitlines()[-n:]
-        return "\n".join([f"    $ {self.show(' '.join(argv[1:]))}   -> exit {p.returncode}"]
+        return "\n".join([f"    $ {self.show(' '.join(argv))}   -> exit {p.returncode}"]
                          + ["      " + self.show(l) for l in lines])
 
     def checkpoint(self, name: str) -> None:
         if self.snapshot:
             self.checkpoints.append({"name": name, "files": describe(self.sb, self.texts)})
+        if self.golden:
+            self.photos[name] = photographs(self.sb)
+
+    def stage_folders(self) -> "list[str]":
+        return sorted(p.name for p in self.job.iterdir() if p.is_dir())
 
 
 # -------------------------------------------------------------------- steps
 
 def step_fetch(t: Test) -> None:
-    drop = t.sb / S0 / "drop"
-    p = t.run(FETCH, code=1)
-    check("--name is required when taking a drop" in p.stderr,
-          "fetch.py took a drop with no --name")
-    check((drop / SHOOT).is_dir(), "the refused fetch.py touched the drop")
+    inbox = t.sb / INBOX
+    p = t.pe("fetch", code=1)
+    check("--name is required when taking the inbox or a link" in p.stderr,
+          "fetch took the inbox with no --name")
+    check((inbox / SHOOT).is_dir(), "the refused fetch touched the inbox")
+    check(not (t.sb / JOBS).exists() or not any((t.sb / JOBS).iterdir()),
+          "the refused fetch left something in jobs/")
 
-    p = t.run(FETCH, "--name", SHOOT)
+    p = t.pe("fetch", "--name", SHOOT)
     n = len(t.state["files"])
-    check(f"  adopted   {SHOOT}" in p.stdout, "the drop was not adopted")
+    check(f"  adopted   {SHOOT}" in p.stdout, "the inbox was not adopted")
     check(f"photos      {n}  (0 raw, {n} jpeg/tiff)" in p.stdout,
-          f"fetch.py did not count {n} photos")
-    check(not [x for x in drop.iterdir() if not x.name.startswith(".")],
-          "drop/ still holds something after the adoption")
-    src = t.shoot / "source" / SHOOT
+          f"fetch did not count {n} photos")
+    check(f"DONE fetch {JOB}" in p.stdout, f"fetch did not end with DONE fetch {JOB}")
+    jobs_here = sorted(x.name for x in (t.sb / JOBS).iterdir() if not x.name.startswith("."))
+    check(jobs_here == [JOB_DIR, "index.md"], f"jobs/ holds {jobs_here}, not {JOB_DIR} alone")
+    check(not [x for x in (t.sb / JOBS / ".incoming").iterdir()],
+          "jobs/.incoming still holds something after the job was born")
+    check(not [x for x in inbox.iterdir() if not x.name.startswith(".")],
+          "inbox/ still holds something after the adoption")
+    check(t.stage_folders() == [S0], f"the new job holds {t.stage_folders()}")
+    src = t.sel / "source" / SHOOT
     got = sorted(x.relative_to(src).as_posix() for x in src.rglob("*") if x.is_file())
     check(got == sorted(f["rel"] for f in t.state["files"]),
-          "source/ does not hold exactly the delivery")
-    check((t.shoot / "fetch.md").is_file(), "no fetch.md")
+          "0_selection/source/ does not hold exactly the delivery")
+    report = (t.sel / "fetch.md").read_text(encoding="utf-8")
+    check(report.startswith(f"# {SHOOT} — Fetch report"), "fetch.md is not titled by the delivery")
+    check("| Asked for | everything in `inbox/` |" in report and "None" not in report,
+          "fetch.md does not say it took the inbox")
+    check(f"./pe fetch --job {N} --expect" in p.stdout and "None" not in p.stdout,
+          "fetch's re-check command is not ./pe fetch --job N")
+    card = (t.job / "job.md").read_text(encoding="utf-8")
+    check(card.startswith(f"# {JOB} — {SHOOT}\n\n**Delivery:** {SHOOT}\n**Born:** ")
+          and f"**Source:** from `inbox/`: `{SHOOT}`\n" in card
+          and "\n## Entered selection " in card, f"job.md reads {card[:200]!r}")
+    rows = [l for l in (t.sb / JOBS / "index.md").read_text(encoding="utf-8").splitlines()
+            if l.startswith(f"| {JOB} |")]
+    check(len(rows) == 1 and f"| {SHOOT} |" in rows[0] and "| selection | 26 |" in rows[0]
+          and f"]({JOB_DIR}/) |" in rows[0], f"index.md has {rows}")
+    check(next_line(p) == f"./pe select {N}", f"fetch's next is {next_line(p)!r}")
 
-    p = t.run(FETCH, "--name", SHOOT, code=1)
-    check("nothing to do." in p.stderr, "fetch.py with an empty drop was not refused")
+    p = t.pe("fetch", "--name", SHOOT, code=1)
+    check("nothing to do." in p.stderr, "fetch with an empty inbox was not refused")
 
 
-def step_cull_classify(t: Test) -> None:
+def step_refusals_at_selection(t: Test) -> None:
+    says = f"error: {JOB} is at selection, not edit; the command for that stage is ./pe select {N}"
+    t.refused("edit", N, "--no-serve", code=2, says=says)
+    t.refused("mark", N, "--no-serve", code=2, says=f"error: {JOB} is at selection, not watermark;")
+    t.refused("approve", N, code=2,
+              says=f"error: {JOB} is at selection — approve applies at edit or watermark;")
+    p = t.pe("status", N)
+    check(p.stdout.startswith(f"{JOB} · {SHOOT} · selection\n  26 camera files\n")
+          and next_line(p) == f"./pe select {N}", f"./pe status {N} reads {p.stdout!r}")
+
+
+def step_select(t: Test) -> None:
     files = t.state["files"]
     n = len(files)
-    p = t.run(CULL, f"{S0}/{SHOOT}", "--no-serve")
+    p = t.pe("select", N, "--no-serve")
     check("type        B — JPEG, rooms named in the filenames" in p.stdout,
           "the delivery did not profile as type B")
-    check(f"scenes      {n}\n" in p.stdout, f"cull.py did not see {n} scenes")
+    check(f"scenes      {n}\n" in p.stdout, f"select did not see {n} scenes")
     check(f"angles      {n - 1} distinct  (biggest cluster 2 scenes" in p.stdout,
           "the near-duplicate pair did not collapse into one angle, alone")
-    proxies = sorted(x.name for x in (t.shoot / "_proxies").iterdir())
+    proxies = sorted(x.name for x in (t.sel / "proxies").iterdir())
     check(proxies == sorted(Path(f["rel"]).stem + ".jpg" for f in files),
-          "_proxies/ is not one proxy per photo")
-    check((t.shoot / "profile.md").is_file(), "no profile.md")
+          "0_selection/proxies/ is not one proxy per photo")
+    check((t.sel / "profile.md").read_text(encoding="utf-8").startswith(
+        f"# {SHOOT} — delivery profile"), "no profile.md titled by the delivery")
 
-    cat = catalog(t.shoot)
-    check(len(cat) == n, f"ambientes.md has {len(cat)} rows, not {n}")
+    cat = catalog(t.sel)
+    check(len(cat) == n, f"rooms.md has {len(cat)} rows, not {n}")
     for f in files:
         row = cat.get(Path(f["rel"]).name)
-        check(row is not None, f"{f['rel']} has no row in ambientes.md")
+        check(row is not None, f"{f['rel']} has no row in rooms.md")
         if f["label"]:
             want = SLUG[nfc(f["label"])]
             check((row["ambiente"], row["visto"], row["source"]) == (want, want, "filename"),
@@ -650,39 +788,38 @@ def step_cull_classify(t: Test) -> None:
           "something besides the bathroom was filed as BANHEIRO — WC- read as a room?")
     check(not any("WC" in r["label"] for r in cat.values()),
           "the property's folder was taken as a room label")
+    check((t.sel / "rooms.md").read_text(encoding="utf-8").startswith(f"# {SHOOT} — Ambientes"),
+          "rooms.md is not titled by the delivery")
 
-    sheet = Sheet(t.shoot / "review-selection.html")
-    check(len(sheet.boxes) == n and not sheet.ticked(),
-          "the sheet does not show every photo unticked")
-    t.state["standin"] = img["ambiente"]
-    want = {f"{s}_01" for s in SLUG.values()} | {f"{img['ambiente']}_01"}
-    check(set(sheet.rooms) == want, f"the sheet's rooms are {sorted(sheet.rooms)}")
-    check(not (t.shoot / "selection.md").exists(), "selection.md without --vision")
-    launcher = t.shoot / "Abrir.command"
-    check(launcher.is_file() and os.access(launcher, os.X_OK), "no executable Abrir.command")
-    body = launcher.read_text(encoding="utf-8")
-    check("--page-only" in body and f"export PE_ROOT={shlex.quote(str(t.sb))}" in body,
-          "Abrir.command does not reopen --page-only on this data root")
-
-
-def step_cull_vision(t: Test) -> None:
-    p = t.run(CULL, f"{S0}/{SHOOT}", "--vision", "--no-serve")
-    sel = t.shoot / "selection.md"
-    check(sel.is_file(), "--vision wrote no selection.md")
+    sel = t.sel / "selection.md"
+    check(sel.is_file(), "select wrote no selection.md")
     chosen = selection_picks(sel)
-    sheet = Sheet(t.shoot / "review-selection.html")
+    sheet = Sheet(t.sel / "review.html")
+    check(len(sheet.boxes) == n, "the sheet does not show every photo")
     check(chosen and sheet.ticked() == chosen,
           "the sheet's ticks are not the ranking pass's picks")
     check(f"vision      {len(chosen)} pre-ticked" in p.stdout, "no vision summary line")
+    t.state["standin"] = img["ambiente"]
+    want = {f"{s}_01" for s in SLUG.values()} | {f"{img['ambiente']}_01"}
+    check(set(sheet.rooms) == want, f"the sheet's rooms are {sorted(sheet.rooms)}")
     pair = [b for b in sheet.boxes if b["pick"] in TWIN or b["pick"] in TWIN.values()]
     seconds = [b["pick"] for b in pair if not b["best"]]
     check(len(pair) == 2 and len(seconds) == 1, "the near-duplicate pair is not one tile plus its second")
     check(seconds[0] not in chosen, "the ranking pass was offered a near-duplicate's second frame")
     t.state["second"] = seconds[0]
 
+    launcher = t.sel / "Open.command"
+    check(launcher.is_file() and os.access(launcher, os.X_OK), "no executable Open.command")
+    body = launcher.read_text(encoding="utf-8")
+    check(f"exec ./pe open {N}\n" in body and f"export PE_ROOT={shlex.quote(str(t.sb))}" in body
+          and f"cd {shlex.quote(str(CODE_ROOT))} || exit 1" in body,
+          "Open.command does not reopen the page with ./pe open on this data root")
+    check(f"./pe open {N}" in sheet.html, "the sheet does not name ./pe open")
+    check(next_line(p) == f"./pe open {N}", f"select's next is {next_line(p)!r}")
 
-def step_cull_free_rerun(t: Test) -> None:
-    sheet = Sheet(t.shoot / "review-selection.html")
+
+def step_select_free(t: Test) -> None:
+    sheet = Sheet(t.sel / "review.html")
     rooms = [s["room"] for s in sheet.selects]
     groups = [[x.strip() for x in s["files"].split("+")] for s in sheet.selects]
 
@@ -699,13 +836,13 @@ def step_cull_free_rerun(t: Test) -> None:
     want = {f: room for g, room in zip(groups, rooms) for f in g}
     text, changed = catalog_text(sheet.payload["catalog"], want)
     check(changed == 2, f"the page would rewrite {changed} row(s), not 2")
-    write_like_server(t.shoot / "ambientes.md", text)
+    write_like_server(t.sel / "rooms.md", text)
 
-    p = t.run(CULL, f"{S0}/{SHOOT}", "--no-classify", "--no-serve")
+    p = t.pe("select", N, "--free", "--no-serve")
     n = len(t.state["files"])
-    check(f"{n} name(s) kept from ambientes.md" in p.stdout,
+    check(f"{n} name(s) kept from rooms.md" in p.stdout,
           "the free re-run did not take the catalogue")
-    cat = catalog(t.shoot)
+    cat = catalog(t.sel)
     img, q = cat[MOVE_TO_ROOM[0]], cat[MOVE_TO_NEW[0]]
     check((img["ambiente"], img["visto"], img["sala"], img["source"])
           == ("SALA", t.state["standin"], "01", "manual"),
@@ -714,19 +851,20 @@ def step_cull_free_rerun(t: Test) -> None:
           == ("QUARTO", "QUARTO", "02", "manual"), f"the split photo reads {q}")
     check(all(cat[f"5_Quarto_{i}.JPG"]["sala"] == "01" for i in (1, 2, 3)),
           "the rest of the bedroom left QUARTO_01")
-    check("> **Not verified.**" in (t.shoot / "ambientes.md").read_text(encoding="utf-8"),
-          "a --no-classify catalogue does not say it is unverified")
-    sheet = Sheet(t.shoot / "review-selection.html")
+    check("> **Not verified.**" in (t.sel / "rooms.md").read_text(encoding="utf-8"),
+          "a --free catalogue does not say it is unverified")
+    sheet = Sheet(t.sel / "review.html")
     by = {b["pick"]: b for b in sheet.boxes}
     check("QUARTO_02" in sheet.rooms and f"{t.state['standin']}_01" not in sheet.rooms,
           f"the sheet's rooms are {sorted(sheet.rooms)}")
     check(by[MOVE_TO_ROOM[0]]["room"] == "SALA_01" and by[MOVE_TO_NEW[0]]["room"] == "QUARTO_02",
           "the two corrected photos are not under their new rooms")
     check(not sheet.ticked(), "the free re-run ticked something")
+    check(next_line(p) == f"./pe open {N}", f"select --free's next is {next_line(p)!r}")
 
 
 def step_picks(t: Test) -> None:
-    sheet = Sheet(t.shoot / "review-selection.html")
+    sheet = Sheet(t.sel / "review.html")
     chosen = set(PICKS) | {t.state["second"]}
     check(chosen <= {b["pick"] for b in sheet.boxes}, "a pick is not on the sheet")
     for line in PICKS_HEADER.splitlines():
@@ -734,71 +872,102 @@ def step_picks(t: Test) -> None:
     check("b.dataset.pick + '   # ' + note" in sheet.html,
           "the sheet no longer writes a note as `name   # note`")
     text = picks_text(sheet, chosen, {PICKS[0]: PICK_NOTE})
-    path = t.shoot / "picks.txt"
+    path = t.sel / "picks.txt"
     write_like_server(path, text)
     before = path.read_bytes()
 
-    p = t.run(CULL, f"{S0}/{SHOOT}", "--no-classify", "--vision", "--no-serve")
+    # A full select — the rooms checked again and the ranking pass run again —
+    # so that the file has something fresh to outrank.
+    p = t.pe("select", N, "--no-serve")
     check(f"picks       {len(chosen)} marcação(ões) restaurada(s) de picks.txt — o arquivo manda"
           in p.stdout, "the re-run did not say it restored the picks")
-    sheet = Sheet(t.shoot / "review-selection.html")
+    sheet = Sheet(t.sel / "review.html")
     check(sheet.ticked() == chosen, "the sheet's ticks are not exactly picks.txt")
     check(sheet.notes.get(PICKS[0]) == PICK_NOTE, "the note did not come back under its photo")
-    vision = selection_picks(t.shoot / "selection.md")
+    vision = selection_picks(t.sel / "selection.md")
     check(vision - chosen, "the ranking pass took nothing the file left out — nothing shows the noes win")
     check(chosen - vision, "the file picked nothing the ranking pass did not — nothing shows the yeses win")
-    check(path.read_bytes() == before, "cull.py rewrote picks.txt")
+    check(path.read_bytes() == before, "select rewrote picks.txt")
+    cat = catalog(t.sel)
+    check((cat[MOVE_TO_ROOM[0]]["ambiente"], cat[MOVE_TO_ROOM[0]]["sala"]) == ("SALA", "01")
+          and (cat[MOVE_TO_NEW[0]]["ambiente"], cat[MOVE_TO_NEW[0]]["sala"]) == ("QUARTO", "02"),
+          "checking the rooms again undid a correction")
+    check(next_line(p) == f"./pe develop {N}", f"with picks, select's next is {next_line(p)!r}")
     t.state["order"] = [l.split("   # ")[0] for l in text.splitlines() if not l.startswith("#")]
 
 
+def step_develop_fails(t: Test) -> None:
+    victim = t.sel / "source" / SHOOT / UNREADABLE
+    good = victim.read_bytes()
+    victim.write_bytes(b"not a photograph")
+    try:
+        card = (t.job / "job.md").read_bytes()
+        p = t.pe("develop", N, code=1)
+        check(f"=== 8 developed · 1 failed" in p.stdout, "develop did not fail exactly one pick")
+        check("so nothing was built" in p.stderr, "develop did not say nothing was built")
+        check(t.stage_folders() == [S0], f"the failed develop left {t.stage_folders()}")
+        check(not (t.job / f"{S1}.partial").exists(), "the failed develop left 1_edit.partial/")
+        check(not (t.job / "gate.md").exists(), "the failed develop recorded a selection round")
+        check((t.job / "job.md").read_bytes() == card, "the failed develop wrote into job.md")
+        check(f"FAILED develop {JOB} (exit 1)" in p.stdout
+              and next_line(p) == f"./pe develop {N}", "after the failure, develop is not next")
+    finally:
+        victim.write_bytes(good)
+
+
 def step_develop(t: Test) -> None:
-    p = t.run(DEVELOP, f"{S0}/{SHOOT}")
-    job = t.job(S1)
-    check(job.is_dir(), f"no {S1}/{JOB}")
-    check("=== 9 developed · 0 failed" in p.stdout, "develop.py did not develop 9")
-    cat = catalog(t.shoot)
+    selection_before = hashes(t.sel)
+    p = t.pe("develop", N)
+    check("=== 9 developed · 0 failed" in p.stdout, "develop did not develop 9")
+    check(t.stage_folders() == [S0, S1], f"the job holds {t.stage_folders()}")
+    check(not (t.job / f"{S1}.partial").exists(), "1_edit.partial/ is still there")
+    cat = catalog(t.sel)
     expected, counters = {}, {}
     for src in t.state["order"]:
         r = cat[src]
         key = (r["ambiente"], int(r["sala"]))
         counters[key] = counters.get(key, 0) + 1
         expected[f"{key[0]}_{key[1]:02d}_{counters[key]:04d}.jpg"] = src
-    photos = sorted(x.name for x in job.iterdir() if x.suffix == ".jpg")
-    check(photos == sorted(expected), f"the job holds {photos}")
-    rest = sorted(x.name for x in job.iterdir() if x.suffix != ".jpg")
-    check(rest == ["gate.md", "job.md", "originais.md"], f"the job's records are {rest}")
+    got = sorted(x.name for x in t.edit.iterdir())
+    check(got == sorted(expected), f"1_edit/ holds {got}")
     for name, src in (("QUARTO_02_0001.jpg", MOVE_TO_NEW[0]), ("SALA_01_0003.jpg", MOVE_TO_ROOM[0]),
                       ("SUITE_01_0001.jpg", "4_Suíte 1_1.JPG"),
                       ("AREA_SERVICO_01_0001.jpg", "DSC_0101.JPG")):
         check(expected.get(name) == src, f"{name} is not {src}")
     sizes = {"2_Sala Cobertura_11.JPG": (2400, 1600), "6_Banheiro_3.JPG": TALL}
     for name, src in expected.items():
-        check(size_of(job / name) == sizes.get(src, SIZE), f"{name} is {size_of(job / name)}")
+        check(size_of(t.edit / name) == sizes.get(src, SIZE), f"{name} is {size_of(t.edit / name)}")
 
-    md = (job / "job.md").read_text(encoding="utf-8")
-    check(f"**Shoot:** `{t.shoot}`" in md, "job.md does not name its shoot")
-    check(f"**Dropped as:** `{SHOOT}` — 9 of {len(t.state['files'])} delivered" in md,
-          "job.md has no **Dropped as:** line")
+    card = (t.job / "job.md").read_text(encoding="utf-8")
+    check(card.startswith(f"# {JOB} — {SHOOT}\n\n**Delivery:** {SHOOT}\n"),
+          "develop rewrote job.md's header")
+    check(f"\n## Developed " in card
+          and f"9 photo(s) of {len(t.state['files'])} delivered" in card,
+          "job.md has no Developed block")
     for name, src in expected.items():
-        check(f"| `{name}` | `{src}` |" in md, f"job.md does not say {name} came from {src}")
-    orig = table_rows((job / "originais.md").read_text(encoding="utf-8"), 4)[1:]
-    check(len(orig) == len(t.state["files"]) and sum(r[2] == "sim" for r in orig) == 9,
-          "originais.md does not list the whole delivery with 9 picked")
-    record = (job / "gate.md").read_text(encoding="utf-8")
-    check(record == (t.shoot / "gate.md").read_text(encoding="utf-8"),
-          "the job's gate.md is not the shoot's")
-    check(f"## {S0} · rodada 1 · " in record and f"| `{PICKS[0]}` | ok | {PICK_NOTE} |" in record,
+        check(f"| `{name}` | `{src}` |" in card, f"job.md does not say {name} came from {src}")
+    check(card.index("## Developed ") < card.index("## Entered edit "),
+          "job.md does not record the develop before the advance")
+    record = (t.job / "gate.md").read_text(encoding="utf-8")
+    check("## selection · rodada 1 · " in record and f"| `{PICKS[0]}` | ok | {PICK_NOTE} |" in record,
           "gate.md does not record the selection with its note")
-    unpicked = sorted(Path(f["rel"]).stem + ".jpg" for f in t.state["files"]
-                      if Path(f["rel"]).name not in expected.values())
-    got = sorted(x.name for x in (t.shoot / "developed").iterdir())
-    check(got == unpicked, "developed/ is not the unpicked photos")
-    led0 = (t.sb / S0 / "ledger.md").read_text(encoding="utf-8")
-    led1 = (t.sb / S1 / "ledger.md").read_text(encoding="utf-8")
-    check(f"| {SHOOT} | gate | 9 |" in led0 and f"| {SHOOT} | left | 9 |" in led0,
-          f"{S0}/ledger.md misses the gate or the hand-off")
-    check(f"| {JOB} | entered | 9 |" in led1, f"{S1}/ledger.md misses the job's arrival")
+    check(hashes(t.sel) == selection_before, "develop changed something in 0_selection/")
+    check(next_line(p) == f"./pe edit {N}", f"develop's next is {next_line(p)!r}")
     t.state["names"] = expected
+
+    t.refused("develop", N, code=2, says=f"error: {JOB} is at edit, not selection;")
+
+    # `--force` with no paid edit yet: the stage is built again, byte for byte,
+    # and the only thing it removes is the stage it replaces.
+    photos = hashes(t.edit)
+    p = t.pe("develop", N, "--force")
+    check(hashes(t.edit) == photos, "develop --force did not rebuild 1_edit/ byte for byte")
+    check(hashes(t.sel) == selection_before, "develop --force changed something in 0_selection/")
+    check(t.stage_folders() == [S0, S1], f"after --force the job holds {t.stage_folders()}")
+    record = (t.job / "gate.md").read_text(encoding="utf-8")
+    check("## selection · rodada 2 · " in record, "develop --force recorded no second selection round")
+    check((t.job / "job.md").read_text(encoding="utf-8").count("\n## Developed ") == 2,
+          "job.md does not record both develops")
 
 
 def edit_size(name: str, src: str) -> "tuple[int, int]":
@@ -806,54 +975,68 @@ def edit_size(name: str, src: str) -> "tuple[int, int]":
 
 
 def step_edit(t: Test) -> None:
-    job = t.job(S1)
-    p = t.run(EDIT, "--job", JOB, "--no-serve")
+    p = t.pe("edit", N, "--no-serve")
     check(f"=== {JOB}: 9 ok · 0 falhas" in p.stdout, "the edit run did not do 9")
     for name, src in t.state["names"].items():
         stem = Path(name).stem
-        edit, log = job / f"{stem}_edit.jpg", job / f"{stem}_log.md"
+        edit, log = t.edit / f"{stem}_edit.jpg", t.edit / f"{stem}_log.md"
         check(edit.is_file() and log.is_file(), f"{stem} has no _edit.jpg or _log.md")
         check(size_of(edit) == edit_size(name, src), f"{edit.name} is {size_of(edit)}")
         text = log.read_text(encoding="utf-8")
         check(f"| Source | `{name}` ·" in text and "| Uploaded source | fake://" in text,
               f"{log.name} does not record its source and upload")
-    for f in ("review-edit.html", "gate.txt", "Abrir.command"):
-        check((job / f).is_file(), f"no {f}")
-    check(not live_lines(job / "gate.txt"), "gate.txt is not the empty stub")
-    check("- Phase: 1 — edição" in (job / "job.md").read_text(encoding="utf-8"),
+    for f in ("review.html", "gate.txt", "Open.command"):
+        check((t.edit / f).is_file(), f"no 1_edit/{f}")
+    check(not live_lines(t.edit / "gate.txt"), "gate.txt is not the empty stub")
+    check("- Phase: 1 — edição" in (t.job / "job.md").read_text(encoding="utf-8"),
           "job.md has no phase-1 run block")
-    check(f"| {JOB} | run 1 | 9 |" in (t.sb / S1 / "ledger.md").read_text(encoding="utf-8"),
-          "the ledger has no run row")
+    check(t.stage_folders() == [S0, S1], "the edit run made a stage folder")
+    check(next_line(p) == f"./pe approve {N}", f"edit's next is {next_line(p)!r}")
+
+    # What `Open.command` runs: the page redrawn, and nothing processed or sent.
+    edits, sent = mtimes(t.edit, "*_edit.jpg"), sorted((t.sb / ".fake-fal").iterdir())
+    p = t.pe("open", N, "--no-serve")
+    check(f"DONE open {JOB}" in p.stdout and (t.edit / "review.html").is_file(),
+          "./pe open did not redraw the edit page")
+    check(mtimes(t.edit, "*_edit.jpg") == edits and sorted((t.sb / ".fake-fal").iterdir()) == sent,
+          "./pe open edited or uploaded something")
 
 
 def step_missing_edit(t: Test) -> None:
-    job, victim = t.job(S1), "COZINHA_01_0001"
-    (job / f"{victim}_edit.jpg").unlink()
-    p = t.run(EDIT, "--job", JOB, "--approve", "--no-serve", code=1)
+    victim = "COZINHA_01_0001"
+    (t.edit / f"{victim}_edit.jpg").unlink()
+    p = t.pe("approve", N, code=1)
     check(f"error: 1 foto(s) de {JOB} não têm resultado:" in p.stderr and victim in p.stderr,
-          "--approve did not refuse a job with a missing edit")
-    check(job.is_dir() and not t.job(S2).exists(), "the refused job moved")
-    before = mtimes(job, "*_edit.jpg")
-    p = t.run(EDIT, "--job", JOB, "--no-serve")
+          "approve did not refuse a job with a missing edit")
+    check(t.stage_folders() == [S0, S1], "the refused approve moved the job on")
+    check(next_line(p) == f"./pe edit {N}", f"with an edit missing, next is {next_line(p)!r}")
+
+    paid = hashes(t.edit)
+    p = t.pe("develop", N, "--force", code=1)
+    check("já tem 8 resultado(s) pagos" in p.stderr, "develop --force did not refuse over paid edits")
+    check(hashes(t.edit) == paid, "the refused develop --force touched 1_edit/")
+
+    before = mtimes(t.edit, "*_edit.jpg")
+    p = t.pe("edit", N, "--no-serve")
     check(f"{JOB} · edição · 1 foto(s) (8 já prontas, puladas)" in p.stdout,
           "the re-run did not do exactly the missing one")
-    check((job / f"{victim}_edit.jpg").is_file(), f"{victim} still has no edit")
-    check(mtimes(job, "*_edit.jpg").items() >= before.items(), "the re-run rewrote another edit")
+    check((t.edit / f"{victim}_edit.jpg").is_file(), f"{victim} still has no edit")
+    check(mtimes(t.edit, "*_edit.jpg").items() >= before.items(), "the re-run rewrote another edit")
 
 
 def step_rework(t: Test) -> None:
-    job, target, kept = t.job(S1), "SALA_01_0001", "COZINHA_01_0001"
-    gate, record = job / "gate.txt", job / "gate.md"
-    page = GatePage(job / "review-edit.html")
+    target, kept = "SALA_01_0001", "COZINHA_01_0001"
+    gate, record = t.edit / "gate.txt", t.job / "gate.md"
+    page = GatePage(t.edit / "review.html")
 
     def refused(marks, says):
         write_like_server(gate, gate_text(page, marks))
         snap = gate.read_bytes(), record.read_bytes()
-        p = t.run(EDIT, "--job", JOB, "--rework", "--no-serve", code=1)
+        p = t.pe("edit", N, "--rework", "--no-serve", code=1)
         check(says in p.stderr, f"--rework was not refused with {says!r}")
         check((gate.read_bytes(), record.read_bytes()) == snap,
               "a refused --rework changed gate.txt or gate.md")
-        check(not list(job.glob("*_edit_r*.jpg")), "a refused --rework shelved an edit")
+        check(not list(t.edit.glob("*_edit_r*.jpg")), "a refused --rework shelved an edit")
         return p
 
     p = refused({target: (True, "", ""), kept: (False, KEEP_NOTE, "")},
@@ -861,188 +1044,248 @@ def step_rework(t: Test) -> None:
     check(target in p.stderr, "the refusal does not name the silent photo")
     refused({kept: (False, KEEP_NOTE, "")}, "só tem linhas `+`")
 
-    old = (job / f"{target}_edit.jpg").read_bytes()
-    others = {k: v for k, v in mtimes(job, "*_edit.jpg").items() if not k.startswith(target)}
+    old = (t.edit / f"{target}_edit.jpg").read_bytes()
+    others = {k: v for k, v in mtimes(t.edit, "*_edit.jpg").items() if not k.startswith(target)}
     write_like_server(gate, gate_text(page, {target: (True, ASK, ""), kept: (False, KEEP_NOTE, "")}))
-    p = t.run(EDIT, "--job", JOB, "--rework", "--no-serve")
+    p = t.pe("status", N)
+    check(next_line(p) == f"./pe edit {N} --rework",
+          f"with a photo sent back, status says {next_line(p)!r}")
+    p = t.pe("edit", N, "--rework", "--no-serve")
     check(f"retoque     1 foto(s) de volta: {target}" in p.stdout
           and f"{JOB} · retoque · 1 foto(s)" in p.stdout, "--rework did not retouch just the one")
-    shelved = job / f"{target}_edit_r1.jpg"
+    shelved = t.edit / f"{target}_edit_r1.jpg"
     check(shelved.is_file() and shelved.read_bytes() == old, "the old edit was not shelved as _edit_r1")
-    check((job / f"{target}_edit.jpg").read_bytes() != old, "the edit did not change")
-    log = (job / f"{target}_log.md").read_text(encoding="utf-8")
+    check((t.edit / f"{target}_edit.jpg").read_bytes() != old, "the edit did not change")
+    log = (t.edit / f"{target}_log.md").read_text(encoding="utf-8")
     check("## Retoque 1 — " in log and f"| Instrução humana | {ASK} |" in log
           and f"| Edit anterior | `{target}_edit_r1.jpg` |" in log
           and "reaproveitada do log" in log, "the retouch was not appended to the log")
-    check({k: v for k, v in mtimes(job, "*_edit.jpg").items() if not k.startswith(target)} == others,
+    check({k: v for k, v in mtimes(t.edit, "*_edit.jpg").items() if not k.startswith(target)} == others,
           "the retouch touched another photo")
     rec = record.read_text(encoding="utf-8")
-    check(f"## {C1.rpartition("/")[2]} · rodada 1 · " in rec and f"| `{target}` | volta | {ASK} |" in rec
+    check("## edit · rodada 1 · " in rec and f"| `{target}` | volta | {ASK} |" in rec
           and f"| `{kept}` | ok | {KEEP_NOTE} |" in rec, "gate.md does not record the round")
     check(not live_lines(gate), "gate.txt was not reset after the retouch")
-    check("- Phase: 3 — retoque" in (job / "job.md").read_text(encoding="utf-8"),
+    check("- Phase: 3 — retoque" in (t.job / "job.md").read_text(encoding="utf-8"),
           "job.md has no phase-3 run block")
-    check(f'data-c="{target}_edit_r1.jpg"' in (job / "review-edit.html").read_text(encoding="utf-8"),
+    check(f'data-c="{target}_edit_r1.jpg"' in (t.edit / "review.html").read_text(encoding="utf-8"),
           "the page does not show the replaced edit as a third pane")
+    check(next_line(p) == f"./pe approve {N}", f"after the retouch, next is {next_line(p)!r}")
 
 
 def step_edit_approve(t: Test) -> None:
-    job, kept = t.job(S1), "COZINHA_01_0001"
-    page = GatePage(job / "review-edit.html")
-    write_like_server(job / "gate.txt", gate_text(page, {"SALA_01_0002": (True, "", "")}))
-    p = t.run(EDIT, "--job", JOB, "--approve", "--no-serve", code=1)
+    kept = "COZINHA_01_0001"
+    t.refused("edit", N, "--approve", code=2, says=f"use ./pe approve {N}")
+    t.refused("mark", N, "--no-serve", code=2, says=f"error: {JOB} is at edit, not watermark;")
+    page = GatePage(t.edit / "review.html")
+    write_like_server(t.edit / "gate.txt", gate_text(page, {"SALA_01_0002": (True, "", "")}))
+    p = t.pe("approve", N, code=1)
     check("error: gate.txt ainda marca 1 foto(s) para refazer:" in p.stderr
-          and "SALA_01_0002" in p.stderr, "--approve did not refuse a photo marked to go back")
-    check(job.is_dir() and not t.job(S2).exists(), "the refused job moved")
+          and "SALA_01_0002" in p.stderr, "approve did not refuse a photo marked to go back")
+    check(t.stage_folders() == [S0, S1], "the refused approve moved the job on")
 
     # 'Limpar' takes the ticks off; what is written in a box stays, as a note.
-    write_like_server(job / "gate.txt", gate_text(page, {kept: (False, KEEP_NOTE, "")}))
-    p = t.run(EDIT, "--job", JOB, "--approve", "--no-serve")
+    write_like_server(t.edit / "gate.txt", gate_text(page, {kept: (False, KEEP_NOTE, "")}))
+    p = t.pe("approve", N)
     check("descartado  1 versão(ões) anterior(es) de retoque" in p.stdout
-          and f"aprovado    {JOB} · 9 foto(s)" in p.stdout, "--approve did not say what it did")
-    j2 = t.job(S2)
-    check(j2.is_dir() and not job.exists(), f"the job is not in {S2}/ alone")
-    for f in ("review-edit.html", "gate.txt", "Abrir.command"):
-        check(not (j2 / f).exists(), f"{f} travelled with the job")
-    check(not list(j2.glob("*_edit_r*.jpg")), "the shelved edit travelled with the job")
+          and f"aprovado    {JOB} · 9 foto(s)" in p.stdout, "approve did not say what it did")
+    check(t.stage_folders() == [S0, S1, S2], f"the job holds {t.stage_folders()}")
+    check(not any(t.wm.iterdir()), "2_watermark/ was born holding something")
+    for f in ("review.html", "gate.txt", "Open.command"):
+        check(not (t.edit / f).exists(), f"1_edit/{f} outlived the approval")
+    check(not list(t.edit.glob("*_edit_r*.jpg")), "the shelved edit outlived the approval")
     for name in t.state["names"]:
         stem = Path(name).stem
-        check(all((j2 / f).is_file() for f in (name, f"{stem}_edit.jpg", f"{stem}_log.md")),
-              f"{stem} did not arrive whole")
-    rec = (j2 / "gate.md").read_text(encoding="utf-8")
-    check(f"## {C1.rpartition("/")[2]} · rodada 2 · " in rec and "0 de volta · 9 aprovadas" in rec
+        check(all((t.edit / f).is_file() for f in (name, f"{stem}_edit.jpg", f"{stem}_log.md")),
+              f"{stem} is no longer whole in 1_edit/")
+    rec = (t.job / "gate.md").read_text(encoding="utf-8")
+    check("## edit · rodada 2 · " in rec and "0 de volta · 9 aprovadas" in rec
           and rec.count(f"| `{kept}` | ok | {KEEP_NOTE} |") == 2, "gate.md does not record the approval")
-    check(f"| {JOB} | left | 9 |" in (t.sb / S1 / "ledger.md").read_text(encoding="utf-8"),
-          f"{S1}/ledger.md misses the departure")
+    check("\n## Entered watermark " in (t.job / "job.md").read_text(encoding="utf-8"),
+          "job.md does not record the advance")
+    check(next_line(p) == f"./pe mark {N}", f"approve's next is {next_line(p)!r}")
 
 
-def step_marca(t: Test) -> None:
-    job = t.job(S2)
-    p = t.run(MARCA, "--job", JOB, "--no-serve")
+def step_mark(t: Test) -> None:
+    p = t.pe("mark", N, "--no-serve")
     check(f"=== {JOB}: 9 marcadas" in p.stdout, "the mark was not put on 9")
     for name, src in t.state["names"].items():
-        final = job / f"{Path(name).stem}_final.jpg"
+        final = t.wm / f"{Path(name).stem}_final.jpg"
         check(final.is_file() and size_of(final) == edit_size(name, src), f"{final.name} missing or resized")
-    inks = marca_inks(job / "marca.md")
-    check(len(inks) == 9, "marca.md does not have a row per photo")
+    check(not list(t.edit.glob("*_final*")), "a _final landed in 1_edit/")
+    inks = inks_of(t.wm / "watermark.md")
+    check(len(inks) == 9, "watermark.md does not have a row per photo")
     check(set(inks.values()) == {"escuro", "claro"}, "the delivery did not exercise both inks")
-    for f in ("review-marca.html", "gate.txt", "Abrir.command"):
-        check((job / f).is_file(), f"no {f}")
+    for f in ("review.html", "gate.txt", "Open.command"):
+        check((t.wm / f).is_file(), f"no 2_watermark/{f}")
+    check(next_line(p) == f"./pe approve {N}", f"mark's next is {next_line(p)!r}")
 
     target = "BANHEIRO_01_0001"
     auto = inks[target]
     force = "claro" if auto == "escuro" else "escuro"
-    page = GatePage(job / "review-marca.html")
+    page = GatePage(t.wm / "review.html")
     check(f"variant={force}" in page.radios.get(target, []), "the page offers no such ink")
-    write_like_server(job / "gate.txt",
+    write_like_server(t.wm / "gate.txt",
                       gate_text(page, {target: (True, INK_NOTE, f"variant={force}")}))
-    before = mtimes(job, "*_final.jpg")
-    p = t.run(MARCA, "--job", JOB, "--rework", "--no-serve")
+    before = mtimes(t.wm, "*_final.jpg")
+    p = t.pe("mark", N, "--rework", "--no-serve")
     check("rework      1 foto(s), 1 arquivo(s) apagado(s)" in p.stdout
           and f"{JOB} · 1 foto(s) (8 já marcadas) · sem API, sem custo" in p.stdout,
           "--rework did not re-mark just the one")
-    after = mtimes(job, "*_final.jpg")
+    after = mtimes(t.wm, "*_final.jpg")
     mine = f"{target}_final.jpg"
     check(after[mine] != before[mine], f"{mine} was not re-marked")
     check({k: v for k, v in after.items() if k != mine} == {k: v for k, v in before.items() if k != mine},
           "--rework touched another photo")
-    inks2 = marca_inks(job / "marca.md")
+    inks2 = inks_of(t.wm / "watermark.md")
     check(inks2[target] == force and all(inks2[k] == v for k, v in inks.items() if k != target),
-          "marca.md does not show the forced ink on that photo alone")
+          "watermark.md does not show the forced ink on that photo alone")
     check(f"| `{target}` | volta | {INK_NOTE} · `variant={force}` |"
-          in (job / "gate.md").read_text(encoding="utf-8"), "gate.md does not record the forced ink")
+          in (t.job / "gate.md").read_text(encoding="utf-8"), "gate.md does not record the forced ink")
     t.checkpoint("marked")
 
-    before = mtimes(job, "*_final.jpg")
-    p = t.run(MARCA, "--job", JOB, "--rebrand", "--no-serve")
+    before = mtimes(t.wm, "*_final.jpg")
+    p = t.pe("mark", N, "--rebrand", "--no-serve")
     check(f"{JOB} · 9 foto(s) · sem API, sem custo" in p.stdout, "--rebrand did not re-mark all")
-    after = mtimes(job, "*_final.jpg")
+    after = mtimes(t.wm, "*_final.jpg")
     check(all(after[k] != v for k, v in before.items()), "--rebrand left a photo unmarked")
     # v1: a forced ink lasts one run — `--rebrand` puts the measured one back.
-    check(marca_inks(job / "marca.md")[target] == auto, "--rebrand kept the forced ink")
+    check(inks_of(t.wm / "watermark.md")[target] == auto, "--rebrand kept the forced ink")
 
 
-def index_rows(t: Test) -> "list[str]":
-    path = t.sb / S3 / "index.md"
-    return [l for l in path.read_text(encoding="utf-8").splitlines()
-            if l.startswith(f"| [{JOB}](")] if path.exists() else []
+def step_deliver(t: Test) -> None:
+    names = t.state["names"]
+    finals = hashes(t.wm)
+    p = t.pe("approve", N)
+    check(f"aprovado    {JOB} · 9 foto(s)" in p.stdout, "the mark's approval did not say so")
+    check(t.stage_folders() == [S0, S1, S2, S3], f"the job holds {t.stage_folders()}")
+    got = sorted(x.name for x in t.dl.iterdir())
+    check(got == sorted(f"{Path(n).stem}_final.jpg" for n in names),
+          f"3_delivery/ holds {got}, not the nine finals")
+    check(all(hashes(t.dl)[f] == finals[f] for f in got), "a final changed on its way to 3_delivery/")
+    check(sorted(x.name for x in t.wm.iterdir()) == ["watermark.md"],
+          f"2_watermark/ still holds {sorted(x.name for x in t.wm.iterdir())}")
+    check(not [x for x in t.job.iterdir() if x.name.endswith(".partial")],
+          "a .partial folder outlived the approval")
+    rec = (t.job / "gate.md").read_text(encoding="utf-8")
+    check("## watermark · rodada 2 · " in rec, "gate.md does not record the approval of the mark")
+    check("\n## Entered delivery " in (t.job / "job.md").read_text(encoding="utf-8"),
+          "job.md does not record the advance")
+    check(next_line(p) == "approved — waiting for delivery", f"after approval, status says {next_line(p)!r}")
+    rows = [l for l in (t.sb / JOBS / "index.md").read_text(encoding="utf-8").splitlines()
+            if l.startswith(f"| {JOB} |")]
+    check(len(rows) == 1 and "| delivery | 9 |" in rows[0], f"index.md has {rows}")
+
+    t.refused("mark", N, "--no-serve", code=2,
+              says=f"error: {JOB} is at delivery, not watermark; approved — waiting for delivery")
+    t.refused("approve", N, code=2, says=f"error: {JOB} is at delivery — approve applies")
+    t.refused("open", N, "--no-serve", code=2, says="there is no page to open there")
+    p = t.pe("status")
+    check(p.stdout.startswith(f"{JOB} · {SHOOT} · delivery\n"
+                              "  26 camera files · 9 picks · 9 photos · 9 edits · 9 finals\n"
+                              "  approved — waiting for delivery"),
+          f"./pe status reads {p.stdout!r}")
+    check(not any((t.sb / JOBS / ".incoming").iterdir()), "jobs/.incoming is not empty")
 
 
-def step_archive(t: Test) -> None:
-    j3, names = t.job(S3), t.state["names"]
-    p = t.run(MARCA, "--job", JOB, "--approve", "--no-serve")
-    check(f"aprovado    {JOB} · 9 foto(s)" in p.stdout, "the mark's --approve did not say so")
-    check(j3.is_dir() and not t.job(S2).exists(), f"the job is not in {S3}/ alone")
-    orig = j3 / "originais"
-    check(sorted(x.name for x in (orig / "escolhidas").iterdir()) == sorted(names),
-          "originais/escolhidas is not the picks")
-    unpicked = sorted(x.name for x in (t.shoot / "developed").iterdir())
-    check(sorted(x.name for x in (orig / "nao-escolhidas").iterdir()) == unpicked,
-          "originais/nao-escolhidas is not the rest of the delivery")
-    for f in ("originais.md", "picks.txt", "ambientes.md", "selection.md", "profile.md", "fetch.md"):
-        check((orig / f).is_file(), f"originais/ has no {f}")
-    check(not (j3 / "originais.md").exists(), "originais.md was copied, not moved in")
-    for f in ("review-marca.html", "gate.txt", "Abrir.command"):
-        check(not (j3 / f).exists(), f"{f} was archived")
-    check(all((j3 / f"{Path(n).stem}_final.jpg").is_file() for n in names), "a _final is missing")
-    row = f"| [{JOB}]({JOB}/) | 9 | {SHOOT} | `{SHOOT}` — 9 of {len(t.state['files'])} delivered | "
-    rows = index_rows(t)
-    check(len(rows) == 1 and rows[0].startswith(row), f"index.md has {rows}")
-    p = t.run(ARCHIVE, "--check")
-    check("check       1 trabalho(s) · nada contradiz a própria pasta" in p.stdout,
-          "archive.py --check found a problem")
+SECOND = "WC-00124 - Casa Dois"
 
-    t.run(ARCHIVE, "--return", "--job", JOB)
-    check(t.job(S2).is_dir() and not j3.exists(), f"--return did not bring it back to {S2}/")
-    check(not index_rows(t), "--return left the job in index.md")
-    p = t.run(MARCA, "--job", JOB, "--approve", "--no-serve")
-    check("originais   já montado" in p.stdout, "the second approval rebuilt originais/")
-    check(j3.is_dir() and len(index_rows(t)) == 1, "the second approval did not archive it once")
-    p = t.run(ARCHIVE, "--check")
-    check("nada contradiz a própria pasta" in p.stdout, "archive.py --check found a problem")
+
+def step_fetch_short(t: Test) -> None:
+    """After the flow, so no checkpoint carries it: a delivery that came up
+    short is not made a job; completed and fetched again it is, numbered on;
+    `--job` adds to it while it is at selection, and to no job past that."""
+    inbox, incoming = t.sb / INBOX, t.sb / JOBS / ".incoming"
+    room = [f for f in plan() if f["rel"].startswith("3_Cozinha_")]
+    for minute, f in enumerate(room[:2]):
+        paint(inbox / SECOND / f["rel"], f, minute)
+    index = (t.sb / JOBS / "index.md").read_bytes()
+    p = t.pe("fetch", "--name", SECOND, "--expect", "3", code=3)
+    left = sorted(incoming.iterdir())
+    check(len(left) == 1 and left[0].name.startswith("WC-00124-Casa-Dois-")
+          and f"left        {left[0]}" in p.stdout,
+          "the short delivery was not left in jobs/.incoming/, named")
+    check("!! 1 photo(s) MISSING — 2 arrived, 3 expected." in p.stdout
+          and "FAILED fetch (exit 3)" in p.stdout, "fetch did not say the delivery was short")
+    check(sorted(x.name for x in (t.sb / JOBS).iterdir() if not x.name.startswith("."))
+          == [JOB_DIR, "index.md"] and (t.sb / JOBS / "index.md").read_bytes() == index,
+          "a short delivery was made a job")
+    p = t.pe("status")
+    check("holds 1 delivery(ies) that never became a job" in p.stdout,
+          "./pe status does not mention what is left in jobs/.incoming/")
+
+    paint(left[0] / SECOND / room[2]["rel"], room[2], 2)
+    p = t.pe("fetch", str(left[0]), "--name", SECOND, "--expect", "3")
+    second = t.sb / JOBS / "Job_0030_WC-00124-Casa-Dois"
+    check("DONE fetch Job_0030" in p.stdout and second.is_dir(),
+          "the completed delivery did not become Job_0030")
+    src = second / S0 / "source" / SECOND
+    check(sorted(x.name for x in src.iterdir()) == [f["rel"] for f in room[:3]],
+          "Job_0030's source/ is not the completed delivery")
+
+    extra = t.scratch / "extra"                  # the photographer re-sends the folder
+    paint(extra / SECOND / room[3]["rel"], room[3], 3)
+    p = t.pe("fetch", "--job", "30", str(extra), "--expect", "4")
+    check("added       1 file(s)" in p.stdout and "DONE fetch Job_0030" in p.stdout,
+          "--job did not add the file to Job_0030")
+    check(sorted(x.name for x in src.iterdir()) == [f["rel"] for f in room],
+          "Job_0030's source/ does not hold the four photos")
+    check("\n## Topped up " in (second / "job.md").read_text(encoding="utf-8"),
+          "job.md does not record the top-up")
+    t.refused("fetch", "--job", N, str(extra), code=2,
+              says=f"error: {JOB} is at delivery, not selection;")
 
 
 def step_parsers(t: Test) -> None:
     out = t.scratch / "parsers"
     out.mkdir()
-    p = t.run("pipeline/shared/selftest.py", "--parsers-in", str(out), code=None)
+    p = t.pe("selftest", "--parsers-in", str(out), code=None)
     fails = [l for l in p.stdout.splitlines() if l.startswith("FAIL")]
-    check(p.returncode == 0 and not fails,
+    check(p.returncode == 0 and not fails and "DONE selftest" in p.stdout,
           (fails[0][5:] if fails else f"the parser child exited {p.returncode}")
           + (f" (+{len(fails) - 1} more)" if len(fails) > 1 else ""))
 
 
 STEPS = (
-    ("1 fetch: the drop adopted as the shoot, refusals around it", step_fetch, None),
-    ("2a cull: classified through the fake vision", step_cull_classify, None),
-    ("2b cull --vision: quota and ranking", step_cull_vision, None),
-    ("2c cull --no-classify: a photo moved, a second QUARTO, as the sheet writes it",
-     step_cull_free_rerun, None),
-    ("3 picks.txt as the sheet writes it, read back over the ranking pass", step_picks, "cull"),
-    ("4 develop.py -> 1 - edit/Job_0001, the rest in developed/", step_develop, "develop"),
-    ("5 edit: every photo has _edit.jpg and _log.md", step_edit, "edit"),
-    ("6 edit: a missing _edit blocks --approve, a re-run does only it", step_missing_edit, None),
-    ("7 edit --rework: silent and note-only marks refused, one retouch shelved",
+    ("1 fetch: the inbox adopted, the job born as Job_0029_WC-00123-Casa-Teste",
+     step_fetch, None),
+    ("2 at selection: edit, mark and approve refused, status names select", step_refusals_at_selection, None),
+    ("3 select: classified and ranked through the fake vision", step_select, None),
+    ("4 select --free: a photo moved, a second QUARTO, as the sheet writes it",
+     step_select_free, None),
+    ("5 picks.txt as the sheet writes it, read back over a fresh ranking pass", step_picks, "cull"),
+    ("6 develop with an unreadable pick: nothing built, no .partial, still at selection",
+     step_develop_fails, None),
+    ("7 develop -> 1_edit/; refused at edit; --force rebuilds it byte for byte",
+     step_develop, "develop"),
+    ("8 edit: every photo has _edit.jpg and _log.md", step_edit, "edit"),
+    ("9 a missing _edit blocks approve, develop --force refuses over paid edits, a re-run does only it",
+     step_missing_edit, None),
+    ("10 edit --rework: silent and note-only marks refused, one retouch shelved",
      step_rework, "rework"),
-    ("8 edit --approve: refused while marked, then on to the mark", step_edit_approve, None),
-    ("9 marca: every photo marked, forced ink by --rework, --rebrand", step_marca, None),
-    ("10 marca --approve -> 3 - completed, --check, --return and back", step_archive, "end"),
+    ("11 approve at edit: refused while marked, then 2_watermark/", step_edit_approve, None),
+    ("12 mark: every photo marked, forced ink by --rework, --rebrand", step_mark, None),
+    ("13 approve at watermark: the finals in 3_delivery/, the job at delivery", step_deliver, "end"),
+    ("14 fetch a short delivery: exit 3, left in .incoming; completed it is Job_0030; --job tops up",
+     step_fetch_short, None),
 )
 
 
 # ------------------------------------------------------------------ parsers
 #
-# The child half of step 11, started by the parent with `--parsers-in DIR` in
-# the sandbox's environment. One `FAIL` line per check that did not hold.
+# The child half of step 15, started by the parent through `./pe selftest
+# --parsers-in DIR` in the sandbox's environment. One `FAIL` line per check that
+# did not hold.
 
 def parsers(scratch: Path) -> int:
     sys.path.insert(0, str(CODE_ROOT / "pipeline" / "shared"))
-    sys.path.insert(0, str(CODE_ROOT / C0))
+    sys.path.insert(0, str(CODE_ROOT / "pipeline" / S0))
     import rooms  # noqa: E402
     import cull  # noqa: E402
     import develop  # noqa: E402
     import gate  # noqa: E402
     import jobs  # noqa: E402
+    import paths  # noqa: E402
 
     NFC = lambda s: unicodedata.normalize("NFC", s)     # noqa: E731
     NFD = lambda s: unicodedata.normalize("NFD", s)     # noqa: E731
@@ -1058,12 +1301,12 @@ def parsers(scratch: Path) -> int:
     # an indented comment, and the two options a comment can carry.
     p = scratch / "gate.txt"
     p.write_bytes((
-        "# gate.txt — Job_0001 · copiado de review-edit.html em 2026-11-29T10:00:00+00:00\r\n"
+        "# gate.txt — Job_0029_WC-00123-Casa-Teste · copiado de review.html em 2026-11-29T10:00:00+00:00\r\n"
         "\r\n"
         "SALA_01_0001                # sofá saiu com textura plástica, refazer\r\n"
         "+COZINHA_01_0001            # bancada clareou, mas passa\r\n"
         "QUARTO_01_0001_edit.jpg\r\n"
-        "1 - edit/Job_0001/SUITE_01_0001.jpg   # foto #2 ficou escura\r\n"
+        "jobs/Job_0029_X/1_edit/SUITE_01_0001.jpg   # foto #2 ficou escura\r\n"
         "   # só uma nota, sem nome\r\n"
         "+BANHEIRO_01_0001           # sumiu, variant=claro. refazer\r\n"
         "SALA_01_0002 # glow=on\r\n").encode("utf-8"))
@@ -1072,7 +1315,7 @@ def parsers(scratch: Path) -> int:
         ("SALA_01_0001", True, "sofá saiu com textura plástica, refazer", {}),
         ("COZINHA_01_0001", False, "bancada clareou, mas passa", {}),
         ("QUARTO_01_0001_edit.jpg", True, "", {}),
-        ("1 - edit/Job_0001/SUITE_01_0001.jpg", True, "foto #2 ficou escura", {}),
+        ("jobs/Job_0029_X/1_edit/SUITE_01_0001.jpg", True, "foto #2 ficou escura", {}),
         ("BANHEIRO_01_0001", False, "sumiu, refazer", {"variant": "claro"}),
         ("SALA_01_0002", True, "", {"glow": "on"})])
     eq("gate.parse unknown", unknown, [])
@@ -1108,7 +1351,7 @@ def parsers(scratch: Path) -> int:
     # a decomposed name, a row with no file, a row with a cell too many.
     cat = scratch / "catalog"
     cat.mkdir()
-    (cat / "ambientes.md").write_text("\n".join([
+    (cat / "rooms.md").write_text("\n".join([
         "# x — Ambientes", "",
         "| Ambiente | Visto | Sala | Rótulo do fotógrafo | Arquivo | Origem | Nota |",
         "|---|---|---|---|---|---|---|",
@@ -1181,6 +1424,23 @@ def parsers(scratch: Path) -> int:
        [("QUARTO", 2, 1), ("AREA_SERVICO", 1, 3), None])
     eq("format_name", rooms.format_name("QUARTO", 2, 1), "QUARTO_02_0001")
 
+
+    # The job's folder, and the command every script prints.
+    for name, want in ((SHOOT, "WC-00123-Casa-Teste"),
+                       ("WC-00660 - Casa MAD Alter", "WC-00660-Casa-MAD-Alter"),
+                       (NFD("Suíte Máster / Área"), "Suite-Master-Area"),
+                       ("  --Casa  d'Água--  ", "Casa-d-Agua"), ("???", "job"),
+                       ("x" * 70, "x" * 60), ("v1.2 final", "v1.2-final")):
+        eq(f"jobs.slug({name!r})", jobs.slug(name), want)
+    eq("jobs.JOB_RE", [bool(jobs.JOB_RE.match(n)) for n in
+                       (JOB_DIR, "Job_0029", "Job_29_x", "Job_12345_x")], [True, False, False, True])
+    eq("paths.cmd", [paths.cmd("edit", 29, "--rework"),
+                     paths.cmd("fetch", "--name", SHOOT)],
+       ["./pe edit 29 --rework", "./pe fetch --name 'WC-00123 - Casa Teste'"])
+    eq("paths.argv", paths.argv("approve", 29)[1:],
+       [str(CODE_ROOT / "pipeline" / "shared" / "cli.py"), "approve", "29"])
+    eq("paths.stage_dir", paths.stage_dir(Path("/j"), "watermark"), Path("/j/2_watermark"))
+
     for f in fails:
         print(f"FAIL {f}")
     print(f"{count} parser check(s), {len(fails)} failed")
@@ -1197,10 +1457,21 @@ def main() -> int:
                     help="build the sandbox in DIR (new or empty) and leave it there")
     ap.add_argument("--snapshot", metavar="FILE", type=Path,
                     help="write a JSON description of the sandbox at each checkpoint")
+    ap.add_argument("--golden", metavar="FILE", type=Path,
+                    help="compare every photograph with a snapshot of the v1 layout, "
+                         "matched by file name")
     ap.add_argument("--parsers-in", metavar="DIR", type=Path, help=argparse.SUPPRESS)
     args = ap.parse_args()
     if args.parsers_in:
         return parsers(args.parsers_in)
+
+    golden = None
+    if args.golden:
+        try:
+            golden = json.loads(args.golden.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as e:
+            print(f"error: cannot read the golden snapshot {args.golden}: {e}")
+            return 1
 
     t0 = time.time()
     scratch = Path(tempfile.mkdtemp(prefix="pe-selftest-")).resolve()
@@ -1215,8 +1486,8 @@ def main() -> int:
             sb = scratch / "sandbox"
             sb.mkdir()
         (sb / SENTINEL).write_text("", encoding="utf-8")
-        t = Test(sb, scratch, args.verbose, bool(args.snapshot))
-        t.state["files"] = delivery(sb / S0 / "drop")
+        t = Test(sb, scratch, args.verbose, bool(args.snapshot), golden is not None)
+        t.state["files"] = delivery(sb / INBOX)
 
         ok = True
         for title, step, mark in STEPS:
@@ -1230,7 +1501,8 @@ def main() -> int:
                 ok = False
                 break
         # Independent of the flow, so it runs even after a failure there.
-        title = "11 parsers: gate.parse, gate.picks, read_catalog, labels, develop.resolve"
+        title = ("15 parsers: gate.parse, gate.picks, read_catalog, labels, "
+                 "develop.resolve, slug, cmd")
         try:
             step_parsers(t)
             print(f"ok   {title}", flush=True)
@@ -1238,9 +1510,22 @@ def main() -> int:
             print(f"FAIL {title}: {e}\n{t.tail(40)}", flush=True)
             ok = False
 
+        if golden is not None and ok:
+            problems, matched, dropped = against_golden(golden, t.photos)
+            title = (f"16 golden: {matched} photograph(s) byte-identical to "
+                     f"{args.golden.name}, by name; {dropped} v1 photograph(s) in "
+                     "developed/ and originais/, dropped by design")
+            if problems:
+                print(f"FAIL {title}: {len(problems)} problem(s)", flush=True)
+                for line in problems[:40]:
+                    print(f"      {line}")
+                ok = False
+            else:
+                print(f"ok   {title}", flush=True)
+
         if args.snapshot:
             args.snapshot.write_text(json.dumps(
-                {"format": "pe-selftest-snapshot/1", "layout": "v1",
+                {"format": "pe-selftest-snapshot/1", "layout": "v2",
                  "checkpoints": t.checkpoints, "texts": t.texts},
                 ensure_ascii=False, indent=1, sort_keys=True) + "\n", encoding="utf-8")
         print(f"\n{'all green' if ok else 'FAILED'} · {time.time() - t0:.0f}s"
