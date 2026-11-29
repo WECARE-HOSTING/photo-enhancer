@@ -1,0 +1,28 @@
+{
+  "permissions": {
+    "ask": [
+      "Bash(*pe approve*)",
+      "Bash(*pe develop*)",
+      "Bash(*pe restore*)",
+      "Bash(*pe edit*)",
+      "Bash(*--approve*)",
+      "Bash(*develop.py*)",
+      "Bash(*deliver.py*)",
+      "Bash(*batch.py*)"
+    ],
+    "deny": [
+      "Read(./jobs/**/*.jpg)",
+      "Read(./jobs/**/*.jpeg)",
+      "Read(./jobs/**/*.png)",
+      "Read(./jobs/**/*.heic)",
+      "Read(./jobs/**/*.webp)",
+      "Read(./jobs/**/*.tif)",
+      "Read(./inbox/**/*.jpg)",
+      "Read(./inbox/**/*.jpeg)",
+      "Read(./inbox/**/*.png)",
+      "Read(./inbox/**/*.heic)",
+      "Read(./inbox/**/*.webp)",
+      "Read(./inbox/**/*.tif)"
+    ]
+  }
+}
