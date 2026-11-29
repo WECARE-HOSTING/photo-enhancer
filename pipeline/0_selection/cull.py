@@ -2204,7 +2204,7 @@ def split_codes(scenes: "list[Scene]", vocab: "rooms.Vocabulary",
                 s.index_hint = idx
 
     calls = sum(sp.calls for sp in splits)
-    print(f"cômodos     {found} extra room(s) found · {calls} call(s) · "
+    print(f"rooms       {found} extra room(s) found · {calls} call(s) · "
           f"{time.time() - t0:.0f}s")
     if not found:
         return ""

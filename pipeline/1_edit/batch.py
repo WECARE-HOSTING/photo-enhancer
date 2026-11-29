@@ -410,14 +410,14 @@ def main() -> None:
         futures = {pool.submit(process, p, args.model,
                                instructions.get(p.stem, "")): p
                    for p in photos}
-        for n, future in enumerate(as_completed(futures), 1):
+        for done, future in enumerate(as_completed(futures), 1):
             photo, status, phase, lines = future.result()
             tally[status] += 1
             if status == "failed":
                 billed[phase] += 1
                 errors.append(next((l.split(None, 1)[1] for l in lines
                                     if l.startswith("FAILED")), "?"))
-            print(f"\n--- {photo.name}  [{n}/{len(photos)}] ---")
+            print(f"\n--- {photo.name}  [{done}/{len(photos)}] ---")
             for line in lines:
                 print(line)
 
