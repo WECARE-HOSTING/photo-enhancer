@@ -185,6 +185,12 @@ SLUG = {"Sala Cobertura": "SALA", "Cozinha": "COZINHA", "Suíte 1": "SUITE",
         "Quarto": "QUARTO", "Banheiro": "BANHEIRO",
         unicodedata.normalize("NFC", AREA): "AREA_SERVICO"}
 
+# The rooms in the order the photographer walked them: the leading number of
+# `2_Sala Cobertura`, `3_Cozinha`, … `6_Banheiro`; a label with no number, and a
+# photograph with none, after them. The sheet, `picks.txt` and the gallery all
+# follow it.
+WALK = ["SALA_01", "COZINHA_01", "SUITE_01", "QUARTO_01", "BANHEIRO_01", "AREA_SERVICO_01"]
+
 # What the person does on the pages.
 MOVE_TO_ROOM = ("IMG_4821.JPG", "SALA_01")          # 'the model got this one wrong'
 MOVE_TO_NEW = ("5_Quarto_4.JPG", "QUARTO")          # '+ novo QUARTO'
@@ -801,8 +807,8 @@ def step_select(t: Test) -> None:
           "the sheet's ticks are not the ranking pass's picks")
     check(f"vision      {len(chosen)} pre-ticked" in p.stdout, "no vision summary line")
     t.state["standin"] = img["ambiente"]
-    want = {f"{s}_01" for s in SLUG.values()} | {f"{img['ambiente']}_01"}
-    check(set(sheet.rooms) == want, f"the sheet's rooms are {sorted(sheet.rooms)}")
+    check(sheet.rooms == WALK + [f"{img['ambiente']}_01"],
+          f"the sheet's rooms are not in walkthrough order: {sheet.rooms}")
     pair = [b for b in sheet.boxes if b["pick"] in TWIN or b["pick"] in TWIN.values()]
     seconds = [b["pick"] for b in pair if not b["best"]]
     check(len(pair) == 2 and len(seconds) == 1, "the near-duplicate pair is not one tile plus its second")
@@ -870,6 +876,8 @@ def step_select_free(t: Test) -> None:
           and by[MOVE_LABELLED[0]]["room"] == "COZINHA_01",
           "the three corrected photos are not under their new rooms")
     check("COZINHA_02" not in sheet.rooms, "the moved labelled photo made a COZINHA_02 of its own")
+    walk = WALK[:4] + ["QUARTO_02"] + WALK[4:]
+    check(sheet.rooms == walk, f"the sheet's rooms are not in walkthrough order: {sheet.rooms}")
     check(not sheet.ticked(), "the free re-run ticked something")
     check(next_line(p) == f"./pe open {N}", f"select --free's next is {next_line(p)!r}")
 
@@ -899,6 +907,12 @@ def step_picks(t: Test) -> None:
     check(vision - chosen, "the ranking pass took nothing the file left out — nothing shows the noes win")
     check(chosen - vision, "the file picked nothing the ranking pass did not — nothing shows the yeses win")
     check(path.read_bytes() == before, "select rewrote picks.txt")
+    order = [l.split("   # ")[0] for l in text.splitlines() if not l.startswith("#")]
+    by_room = {b["pick"]: b["room"] for b in sheet.boxes}
+    seen = [r for i, r in enumerate(by_room[f] for f in order)
+            if i == 0 or r != by_room[order[i - 1]]]
+    check(seen == WALK[:4] + ["QUARTO_02"] + WALK[4:],
+          f"picks.txt does not follow the walkthrough: {seen}")
     cat = catalog(t.sel)
     check(all((cat[f]["ambiente"], cat[f]["sala"]) == (room[:-3], room[-2:]) for f, room in
               (MOVE_TO_ROOM, (MOVE_TO_NEW[0], "QUARTO_02"), MOVE_LABELLED))

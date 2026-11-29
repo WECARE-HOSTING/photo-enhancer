@@ -1040,6 +1040,19 @@ def group_rooms(scenes: "list[Scene]", rules: Rules,
     # then the split pass — is left with nothing to decide.
     divides = labels_distinguish(scenes, prior)
 
+    # Where the label is left out of the key it still says where the room comes
+    # in the walk: the photographer's number for it, the lowest when its
+    # photographs carry more than one. Without it the rooms fell back to the order
+    # of their codes — AREA_SERVICO, BANHEIRO, COZINHA — on the sheet, in
+    # `picks.txt` and so in the gallery, whenever each kind of room had one label,
+    # which is most deliveries. One number per ambiente, so it orders rooms and
+    # never splits one.
+    walk: "dict[tuple, int]" = {}
+    for s in scenes:
+        if s.room and s.room_order is not None and not by_hand(s, prior):
+            key = (s.area or "", s.ambiente or "")
+            walk[key] = min(walk.get(key, 99), s.room_order)
+
     buckets: "dict[tuple, list[Scene]]" = defaultdict(list)
     filed: "list[Scene]" = []
     for s in scenes:
@@ -1050,7 +1063,7 @@ def group_rooms(scenes: "list[Scene]", rules: Rules,
             room_key = (s.room_order if s.room_order is not None else 99,
                         s.room or "unlabelled")
         else:
-            room_key = (99, "")
+            room_key = (walk.get((s.area or "", s.ambiente or ""), 99), "")
         buckets[(s.area_order if s.area_order is not None else 99,
                  s.area or "",
                  room_key[0],
