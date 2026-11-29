@@ -609,7 +609,7 @@ def _demo(folder: str) -> None:
                        verb="status", danger="só lê, não gasta nada"),
         "bye": Action("bye", "Encerrar", verb="status", outcome="ends_session"),
     }
-    Session(root, page, actions, title="demo", counts={"fotos": 0}).serve(
+    Session(root, page, actions, title="demo", counts={"photos": 0}).serve(
         open_browser="--quiet" not in sys.argv)
 
 

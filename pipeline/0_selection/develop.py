@@ -254,9 +254,9 @@ def assign_names(resolved: "list[list[Path]]",
                             f"{'+'.join(p.name for p in paths)}")
             names.append("")
             continue
-        key = (row.ambiente, row.sala)
+        key = (row.code, row.index)
         counters[key] = counters.get(key, 0) + 1
-        names.append(rooms.format_name(row.ambiente, row.sala,
+        names.append(rooms.format_name(row.code, row.index,
                                            counters[key]) + ".jpg")
     return names, problems
 

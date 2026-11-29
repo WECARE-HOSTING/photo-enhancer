@@ -85,8 +85,8 @@ def parts(stem: str) -> "tuple[str, str]":
     got = rooms.parse_name(stem)
     if not got:
         return "NO_ROOM", "—"
-    amb, sala, _ = got
-    return amb, f"{amb}_{sala:02d}"
+    code, index, _ = got
+    return code, f"{code}_{index:02d}"
 
 
 def sort_key(stem: str) -> tuple:
@@ -217,18 +217,18 @@ def write(job: Path, folder: Path, pairs: "list[tuple[Path, Path]]", model: str,
     """One page for the whole job, into its edit folder. `pairs` is (source,
     edit), already on disk there."""
     rows: "list[str]" = []
-    open_room = open_amb = None
+    open_room = open_code = None
     history = history or {}
 
     for src, edit in sorted(pairs, key=lambda p: sort_key(p[0].stem)):
         stem = src.stem
-        amb, room = parts(stem)
+        code, room = parts(stem)
         if room != open_room:
             if open_room is not None:
                 rows.append("</section>")
             n = sum(1 for s, _ in pairs if parts(s.stem)[1] == room)
-            anchor = f' id="{gate.esc(amb)}"' if amb != open_amb else ""
-            open_amb, open_room = amb, room
+            anchor = f' id="{gate.esc(code)}"' if code != open_code else ""
+            open_code, open_room = code, room
             rows.append(
                 f'<section{anchor}><h2>{gate.esc(room)}'
                 f'<small>{n} foto{"s" if n != 1 else ""} · '

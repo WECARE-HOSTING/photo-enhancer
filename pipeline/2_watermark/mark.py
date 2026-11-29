@@ -2,7 +2,7 @@
 """Put the WeCare mark on one photo, in the corner, legible over whatever is there.
 
     ./_config/.venv/bin/python "pipeline/2_watermark/mark.py" "jobs/Job_0029_Casa/1_edit/LIVING_01_0001_edit.jpg" --out /tmp/try
-    ./_config/.venv/bin/python "pipeline/2_watermark/mark.py" <photo> --variant light
+    ./_config/.venv/bin/python "pipeline/2_watermark/mark.py" <photo> --ink light
 
 Reads `<name>_edit.jpg`, writes `<name>_final.jpg` beside it. The API's output is
 never touched, which is what makes re-marking free: change a number below, run
@@ -103,20 +103,20 @@ SOURCE_SUFFIX = "_edit"
 # The two inks by name: what `watermark.md` records, what the gate page's radios
 # write as `ink=dark` / `ink=light`, and what the CLI takes.
 DARK, LIGHT = "dark", "light"
-VARIANTS = (DARK, LIGHT)
+INKS = (DARK, LIGHT)
 
 # One row per photo, one file per job, in its watermark folder — see
 # `batch.py`'s `write_record`.
 RECORD = "watermark.md"
 
 
-class MarcaError(Exception):
+class MarkError(Exception):
     """One photo failed. Raised rather than exiting, so a batch can carry on —
     a `sys.exit` inside a worker thread kills nothing and hangs everything."""
 
 
 def fail(msg: str) -> "None":
-    raise MarcaError(msg)
+    raise MarkError(msg)
 
 
 def luminance(rgb: np.ndarray) -> np.ndarray:
@@ -222,7 +222,7 @@ def render(img: Image.Image, art: Logo, lw: int, lh: int, m: int,
 
 
 def run(edit: Path, out_dir: "Path | None" = None, emit=print,
-        variant: "str | None" = None, glow: "bool | None" = None,
+        ink: "str | None" = None, glow: "bool | None" = None,
         write: bool = True) -> dict:
     """Mark one `_edit.jpg`. Returns the facts, for the job's `watermark.md`.
 
@@ -273,9 +273,9 @@ def run(edit: Path, out_dir: "Path | None" = None, emit=print,
         L, std = measure(img.crop((m, m, m + lw, m + lh)), mask)
         c_dark, c_light = contrast(L, dark.L), contrast(L, light.L)
 
-        if variant in VARIANTS:
-            art = dark if variant == DARK else light
-            best = c_dark if variant == DARK else c_light
+        if ink in INKS:
+            art = dark if ink == DARK else light
+            best = c_dark if ink == DARK else c_light
             why = "forced"
         else:
             art, best = (dark, c_dark) if c_dark >= c_light else (light, c_light)
@@ -296,7 +296,7 @@ def run(edit: Path, out_dir: "Path | None" = None, emit=print,
              f"{' +glow' if use_glow else ''}  {lw}x{lh} @ {m}")
 
     return {
-        "stem": stem, "dest": dest, "variant": art.name, "why": why,
+        "stem": stem, "dest": dest, "ink": art.name, "why": why,
         "L": L, "std": std, "c_dark": c_dark, "c_light": c_light,
         "contrast": best, "glow": use_glow,
         "reason": ("contrast < " + str(MIN_CONTRAST) if best < MIN_CONTRAST
@@ -309,7 +309,7 @@ def run(edit: Path, out_dir: "Path | None" = None, emit=print,
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("photo", help="an _edit.jpg")
-    ap.add_argument("--variant", choices=VARIANTS,
+    ap.add_argument("--ink", choices=INKS,
                     help="force the ink instead of measuring for it")
     ap.add_argument("--glow", dest="glow", action="store_true", default=None)
     ap.add_argument("--no-glow", dest="glow", action="store_false")
@@ -319,16 +319,16 @@ def main() -> None:
     args = ap.parse_args()
 
     try:
-        f = run(Path(args.photo), out_dir=args.out, variant=args.variant,
+        f = run(Path(args.photo), out_dir=args.out, ink=args.ink,
                 glow=args.glow)
-    except MarcaError as e:
+    except MarkError as e:
         sys.exit(f"error: {e}")
     except Exception as e:                  # noqa: BLE001 — a clean message beats a traceback
         sys.exit(f"error: {type(e).__name__}: {e}")
 
     print(f"fundo       L {f['L']:.3f} · desvio {f['std']:.3f}")
     print(f"contraste   preto {f['c_dark']:.2f}:1 · branco {f['c_light']:.2f}:1"
-          f"  -> {f['variant']} ({f['why']})")
+          f"  -> {f['ink']} ({f['why']})")
     if f["glow"]:
         print(f"glow        ligado — {f['reason'] or 'forçado'}")
 

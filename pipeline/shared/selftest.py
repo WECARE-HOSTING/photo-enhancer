@@ -417,15 +417,15 @@ def picks_text(sheet: Sheet, chosen: "set[str]", notes: "dict[str, str]") -> str
     return PICKS_HEADER + "\n".join(lines) + "\n"
 
 
-def next_free(amb: str, rooms: "list[str]", room_re: str) -> str:
+def next_free(code: str, rooms: "list[str]", room_re: str) -> str:
     """`nextFree()`: the lowest index this kind of room does not use yet, by the
     room pattern the page was handed."""
     used = {int(m.group(2)) for r in rooms
-            if (m := re.search(room_re, r)) and m.group(1) == amb}
+            if (m := re.search(room_re, r)) and m.group(1) == code}
     i = 1
     while i in used:
         i += 1
-    return f"{amb}_{i:02d}"
+    return f"{code}_{i:02d}"
 
 
 def catalog_text(pay: dict, want: "dict[str, str]") -> "tuple[str, int]":
@@ -510,7 +510,7 @@ def catalog(sel: Path) -> "dict[str, dict]":
     out = {}
     for c in table_rows((sel / "rooms.md").read_text(encoding="utf-8"), 7):
         if c[4] != "File":
-            out[c[4].strip("`")] = {"ambiente": c[0], "visto": c[1], "sala": c[2],
+            out[c[4].strip("`")] = {"code": c[0], "seen": c[1], "index": c[2],
                                     "label": c[3], "source": c[5], "note": c[6]}
     return out
 
@@ -908,16 +908,16 @@ def step_select(t: Test) -> None:
         check(row is not None, f"{f['rel']} has no row in rooms.md")
         if f["label"]:
             want = SLUG[nfc(f["label"])]
-            check((row["ambiente"], row["visto"], row["source"]) == (want, want, "filename"),
-                  f"{f['rel']}: {row['ambiente']}/{row['visto']}/{row['source']}, "
+            check((row["code"], row["seen"], row["source"]) == (want, want, "filename"),
+                  f"{f['rel']}: {row['code']}/{row['seen']}/{row['source']}, "
                   f"not {want} confirmed from the filename")
             check(nfc(row["label"]) == nfc(f["label"]), f"{f['rel']}: label {row['label']!r}")
     img = cat["IMG_4821.JPG"]
     check(img["label"] == "—" and img["source"] == "vision",
           f"the unlabelled photo is {img['label']}/{img['source']}, not named from the picture")
-    check(img["ambiente"] not in ("BATHROOM", "UNIDENTIFIED"),
-          f"the unlabelled photo came back {img['ambiente']}")
-    bath = sorted(k for k, r in cat.items() if r["ambiente"] == "BATHROOM")
+    check(img["code"] not in ("BATHROOM", "UNIDENTIFIED"),
+          f"the unlabelled photo came back {img['code']}")
+    bath = sorted(k for k, r in cat.items() if r["code"] == "BATHROOM")
     check(bath == [f"6_Banheiro_{i}.JPG" for i in range(1, 5)],
           "something besides the bathroom was filed as BATHROOM — WC- read as a room?")
     check(not any("WC" in r["label"] for r in cat.values()),
@@ -933,8 +933,8 @@ def step_select(t: Test) -> None:
     check(chosen and sheet.ticked() == chosen,
           "the sheet's ticks are not the ranking pass's picks")
     check(f"vision      {len(chosen)} pre-ticked" in p.stdout, "no vision summary line")
-    t.state["standin"] = img["ambiente"]
-    check(sheet.rooms == WALK[:-1] + sorted(WALK[-1:] + [f"{img['ambiente']}_01"]),
+    t.state["standin"] = img["code"]
+    check(sheet.rooms == WALK[:-1] + sorted(WALK[-1:] + [f"{img['code']}_01"]),
           f"the sheet's rooms are not in walkthrough order: {sheet.rooms}")
     pair = [b for b in sheet.boxes if b["pick"] in TWIN or b["pick"] in TWIN.values()]
     seconds = [b["pick"] for b in pair if not b["best"]]
@@ -980,19 +980,19 @@ def step_select_free(t: Test) -> None:
           "the free re-run did not take the catalogue")
     cat = catalog(t.sel)
     img, q = cat[MOVE_TO_ROOM[0]], cat[MOVE_TO_NEW[0]]
-    check((img["ambiente"], img["visto"], img["sala"], img["source"])
+    check((img["code"], img["seen"], img["index"], img["source"])
           == ("LIVING", t.state["standin"], "01", "manual"),
           f"the moved photo reads {img}")
-    check((q["ambiente"], q["visto"], q["sala"], q["source"])
+    check((q["code"], q["seen"], q["index"], q["source"])
           == ("BEDROOM", "BEDROOM", "02", "manual"), f"the split photo reads {q}")
-    check(all(cat[f"5_Quarto_{i}.JPG"]["sala"] == "01" for i in (1, 2, 3)),
+    check(all(cat[f"5_Quarto_{i}.JPG"]["index"] == "01" for i in (1, 2, 3)),
           "the rest of the bedroom left BEDROOM_01")
     # A photograph you move joins the room you name, whatever its file says: its
     # label is the photographer's word for where it was taken, not a second room.
     moved = cat[MOVE_LABELLED[0]]
-    check((moved["ambiente"], moved["visto"], moved["sala"], moved["source"])
+    check((moved["code"], moved["seen"], moved["index"], moved["source"])
           == ("KITCHEN", "LIVING", "01", "manual"), f"the moved labelled photo reads {moved}")
-    check(all(cat[f"3_Cozinha_{i}.JPG"]["sala"] == "01" for i in range(1, 5)),
+    check(all(cat[f"3_Cozinha_{i}.JPG"]["index"] == "01" for i in range(1, 5)),
           "moving a labelled photo into the kitchen renumbered the kitchen")
     check("> **Not verified.**" in (t.sel / "rooms.md").read_text(encoding="utf-8"),
           "a --free catalogue does not say it is unverified")
@@ -1042,9 +1042,9 @@ def step_picks(t: Test) -> None:
     check(seen == WALK[:4] + ["BEDROOM_02"] + WALK[4:],
           f"picks.txt does not follow the walkthrough: {seen}")
     cat = catalog(t.sel)
-    check(all((cat[f]["ambiente"], cat[f]["sala"]) == (room[:-3], room[-2:]) for f, room in
+    check(all((cat[f]["code"], cat[f]["index"]) == (room[:-3], room[-2:]) for f, room in
               (MOVE_TO_ROOM, (MOVE_TO_NEW[0], "BEDROOM_02"), MOVE_LABELLED))
-          and all(cat[f"3_Cozinha_{i}.JPG"]["sala"] == "01" for i in range(1, 5)),
+          and all(cat[f"3_Cozinha_{i}.JPG"]["index"] == "01" for i in range(1, 5)),
           "checking the rooms again undid a correction")
     check(next_line(p) == f"./pe develop {N}", f"with picks, select's next is {next_line(p)!r}")
     t.state["order"] = [l.split("   # ")[0] for l in text.splitlines() if not l.startswith("#")]
@@ -1079,7 +1079,7 @@ def step_develop(t: Test) -> None:
     expected, counters = {}, {}
     for src in t.state["order"]:
         r = cat[src]
-        key = (r["ambiente"], int(r["sala"]))
+        key = (r["code"], int(r["index"]))
         counters[key] = counters.get(key, 0) + 1
         expected[f"{key[0]}_{key[1]:02d}_{counters[key]:04d}.jpg"] = src
     got = sorted(x.name for x in t.edit.iterdir())
@@ -1738,11 +1738,11 @@ def parsers(scratch: Path) -> int:
         "2_Sala Cobertura_11.JPG", "2_Sala Cobertura_13.JPG", "5_Quarto_4.JPG",
         NFC("4_Suíte 1_1.JPG"))))
     r = rows.get(fold("2_Sala Cobertura_13.JPG"))
-    eq("read_catalog edit", r and (r.ambiente, r.visto, r.sala, r.edited), ("KITCHEN", "LIVING", 1, True))
+    eq("read_catalog edit", r and (r.code, r.seen, r.index, r.edited), ("KITCHEN", "LIVING", 1, True))
     r = rows.get(fold("5_Quarto_4.JPG"))
-    eq("read_catalog split", r and (r.ambiente, r.sala, r.edited, r.source), ("BEDROOM", 2, False, "manual"))
+    eq("read_catalog split", r and (r.code, r.index, r.edited, r.source), ("BEDROOM", 2, False, "manual"))
     r = rows.get(fold(NFC("4_Suíte 1_1.JPG")))
-    eq("read_catalog NFD row by NFC key", r and (r.visto, r.sala, r.label, r.note, r.filename),
+    eq("read_catalog NFD row by NFC key", r and (r.seen, r.index, r.label, r.note, r.filename),
        ("", 1, NFD("Suíte 1"), "olhar", NFD("4_Suíte 1_1.JPG")))
     eq("fold_name NFC == NFD", fold(NFD("4_Suíte 1_1.JPG")), fold(NFC("4_Suíte 1_1.JPG")))
     eq("read_catalog no catalogue", rooms.read_catalog(scratch / "nobody"), {})

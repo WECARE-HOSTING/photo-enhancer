@@ -59,8 +59,8 @@ def parts(stem: str) -> "tuple[str, str]":
     got = rooms.parse_name(stem)
     if not got:
         return "NO_ROOM", "—"
-    amb, sala, _ = got
-    return amb, f"{amb}_{sala:02d}"
+    code, index, _ = got
+    return code, f"{code}_{index:02d}"
 
 
 def sort_key(stem: str) -> tuple:
@@ -73,17 +73,17 @@ def write(job: Path, folder: Path, trios: "list[tuple[Path, Path, dict]]",
     """`trios` is (edit, final, facts) for every photo that has a mark. The page
     goes into the watermark folder, beside the finals it shows."""
     rows: "list[str]" = []
-    open_room = open_amb = None
+    open_room = open_code = None
 
     for edit, final, f in sorted(trios, key=lambda t: sort_key(t[0].stem)):
         stem = f["stem"]
-        amb, room = parts(stem)
+        code, room = parts(stem)
         if room != open_room:
             if open_room is not None:
                 rows.append("</section>")
             n = sum(1 for e, _, _ in trios if parts(e.stem)[1] == room)
-            anchor = f' id="{gate.esc(amb)}"' if amb != open_amb else ""
-            open_amb, open_room = amb, room
+            anchor = f' id="{gate.esc(code)}"' if code != open_code else ""
+            open_code, open_room = code, room
             rows.append(
                 f'<section{anchor}><h2>{gate.esc(room)}'
                 f'<small>{n} foto{"s" if n != 1 else ""} · '
@@ -92,7 +92,7 @@ def write(job: Path, folder: Path, trios: "list[tuple[Path, Path, dict]]",
 
         mx, my, lw, lh = f["box"]
         cw, ch = lw + mx * CROP_PAD, lh + my * CROP_PAD
-        badge = (f'{f["variant"]} · {f["contrast"]:.2f}:1'
+        badge = (f'{f["ink"]} · {f["contrast"]:.2f}:1'
                  + (f' · glow ({f["reason"]})' if f["glow"] else ""))
         detail = (f'fundo L {f["L"]:.3f} · desvio {f["std"]:.3f} · '
                   f'preta {f["c_dark"]:.2f}:1 · branca {f["c_light"]:.2f}:1')
@@ -140,7 +140,7 @@ def write(job: Path, folder: Path, trios: "list[tuple[Path, Path, dict]]",
                   "de novo — é grátis.</p>")
 
     glows = sum(1 for _, _, f in trios if f["glow"])
-    brancas = sum(1 for _, _, f in trios if f["variant"] == mark.LIGHT)
+    light = sum(1 for _, _, f in trios if f["ink"] == mark.LIGHT)
     approve = paths.cmd("approve", jobs.number(job))
     # One string, two users: the band this page shows under `file://`, and
     # `Open.command` beside it, which is that band's one-click version. See
@@ -156,8 +156,8 @@ def write(job: Path, folder: Path, trios: "list[tuple[Path, Path, dict]]",
         body="\n".join(rows),
         job=gate.esc(job.name),
         n=len(trios),
-        pretas=len(trios) - brancas,
-        brancas=brancas,
+        dark=len(trios) - light,
+        light=light,
         glows=glows,
         wall=gate.esc(wall),
         stamp=datetime.now().strftime("%Y-%m-%d %H:%M"),
@@ -221,7 +221,7 @@ TEMPLATE = """<title>{job} — marca</title>
 <style>{css}</style>
 
 <h1>{job} — marca d'água</h1>
-<p class="sub">{n} foto(s) · {pretas} preta(s) · {brancas} branca(s) · {glows} com glow ·
+<p class="sub">{n} foto(s) · {dark} preta(s) · {light} branca(s) · {glows} com glow ·
 {wall} · {stamp}<br>
 O recorte da esquerda é <b>1:1, pixels reais</b> — é ali que se vê se a marca
 some. Marque a foto para refazê-la e, se quiser, force a tinta. Remarcar é

@@ -83,7 +83,7 @@ def check_logos() -> None:
     """Fail before doing anything if the art is not there or not readable."""
     try:
         mark.inks()
-    except mark.MarcaError as e:
+    except mark.MarkError as e:
         sys.exit(f"error: {e}")
 
 
@@ -125,9 +125,9 @@ def facts_for(edits: Path, photos: "list[Path]",
         o = overrides.get(p.stem, {})
         try:
             out[p.stem] = mark.run(
-                edit, write=False, variant=o.get("ink"),
+                edit, write=False, ink=o.get("ink"),
                 glow={"on": True, "off": False}.get(o.get("glow")))
-        except mark.MarcaError:
+        except mark.MarkError:
             pass
     return out
 
@@ -148,7 +148,7 @@ def write_record(job: Path, marks: Path, facts: "dict[str, dict]") -> None:
         f = facts[stem]
         mx, my, lw, lh = f["box"]
         rows.append(
-            f"| `{stem}` | {f['variant']} | {f['contrast']:.2f}:1 | "
+            f"| `{stem}` | {f['ink']} | {f['contrast']:.2f}:1 | "
             f"{f['reason'] or '—' if f['glow'] else 'no'} | "
             f"{lw}×{lh} @ {mx} | L {f['L']:.3f} · σ {f['std']:.3f} |")
 
@@ -224,7 +224,7 @@ def serve_gate(job: Path, marks_dir: Path, allowed: bool, photos: int) -> None:
     if not serve.enabled(allowed):
         return
     serve.run(root=marks_dir, page=review.NAME, actions=gate_actions(job),
-              title=job.name, counts={"fotos": photos})
+              title=job.name, counts={"photos": photos})
 
 
 def approve(job: Path, edits: Path, marks_dir: Path) -> None:
@@ -398,10 +398,10 @@ def main() -> None:
         try:
             f = mark.run(edit, out_dir=marks_dir,
                           emit=lambda s: print(f"  [{i}/{len(todo)}] {s}"),
-                          variant=o.get("ink"),
+                          ink=o.get("ink"),
                           glow={"on": True, "off": False}.get(o.get("glow")))
             facts[photo.stem] = f
-        except mark.MarcaError as e:
+        except mark.MarkError as e:
             failed.append(f"{photo.stem}: {e}")
         except Exception as e:      # noqa: BLE001 — one truncated JPEG must not
             failed.append(f"{photo.stem}: {type(e).__name__}: {e}")
@@ -420,7 +420,7 @@ def main() -> None:
     wall = f"{elapsed:.1f}s"
     tally = {}
     for f in facts.values():
-        tally[f["variant"]] = tally.get(f["variant"], 0) + 1
+        tally[f["ink"]] = tally.get(f["ink"], 0) + 1
     summary = (f"{len(facts)} marcadas · {tally.get(mark.DARK, 0)} preta · "
                f"{tally.get(mark.LIGHT, 0)} branca · "
                f"{sum(1 for f in facts.values() if f['glow'])} com glow · {wall}")

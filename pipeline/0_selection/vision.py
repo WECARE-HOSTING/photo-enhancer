@@ -70,7 +70,7 @@ import paths  # noqa: E402
 # The one name this file needs from the vocabulary, and it must be *the* one: an
 # unknown that does not match `ROOMS.md`'s row is not a valid answer anywhere
 # downstream.
-UNKNOWN_SLUG = rooms.UNKNOWN
+UNKNOWN_CODE = rooms.UNKNOWN
 
 VISION_ENDPOINT = "fal-ai/any-llm/vision"
 
@@ -429,9 +429,9 @@ class Classification:
     """What room a group of photographs is of, and where that answer came from."""
     label: str = ""                  # the photographer's words, verbatim
     mapped: "str | None" = None      # what the keyword pass made of them
-    ambiente: str = ""               # the answer for the group as a whole
-    corrigido: bool = False
-    porque: str = ""
+    code: str = ""               # the answer for the group as a whole
+    corrected: bool = False
+    why: str = ""
     # folded filename -> (slug, why). In per-image mode this is every photograph
     # that got an answer; otherwise only the ones that turned out to be of
     # somewhere else.
@@ -513,7 +513,7 @@ def _stand_in_slug(vocab) -> str:
     and never the unknown, which would send every faked run down the "could not
     be named" branch instead of the one that files a photograph under a room.
     """
-    return next((s for s in vocab.order if s != UNKNOWN_SLUG), UNKNOWN_SLUG)
+    return next((s for s in vocab.order if s != UNKNOWN_CODE), UNKNOWN_CODE)
 
 
 def classify(label: "str | None", mapped: "str | None", scenes: "list", vocab,
@@ -606,7 +606,7 @@ def _name_each(out: Classification, label, mapped, scenes: "list", vocab,
     # line; no photograph is ever filed under it. That substitution is the bug this
     # function was rewritten to remove, so there is deliberately no code path here
     # that could reintroduce it.
-    out.ambiente = max(counts, key=lambda s: (counts[s], s), default=UNKNOWN_SLUG)
+    out.code = max(counts, key=lambda s: (counts[s], s), default=UNKNOWN_CODE)
     if not out.named:
         out.error = "no photograph could be named"
         return
@@ -615,7 +615,7 @@ def _name_each(out: Classification, label, mapped, scenes: "list", vocab,
     out.note = f"named {len(out.named)} photo(s) one by one: {found}"
     if out.failed:
         out.note += (f"; {len(out.failed)} could not be named and are "
-                     f"{UNKNOWN_SLUG} for you to settle")
+                     f"{UNKNOWN_CODE} for you to settle")
 
 
 def _confirm_one(out: Classification, label, mapped: str, scenes: "list", vocab,
@@ -686,7 +686,7 @@ def _confirm_one(out: Classification, label, mapped: str, scenes: "list", vocab,
         out.named.update(keep)
 
     if not votes:
-        out.ambiente = mapped or ""
+        out.code = mapped or ""
         if not out.error:
             out.error = out.note or "no usable answer"
         return
@@ -694,9 +694,9 @@ def _confirm_one(out: Classification, label, mapped: str, scenes: "list", vocab,
     # The room's identity is the majority answer; the first batch breaks a tie,
     # because it is the one with no history behind it.
     ranked = sorted(set(votes), key=lambda s: (-votes.count(s), votes.index(s)))
-    out.ambiente = ranked[0]
-    out.corrigido = out.ambiente != mapped
-    out.porque = reasons.get(out.ambiente, "") if out.corrigido else ""
+    out.code = ranked[0]
+    out.corrected = out.code != mapped
+    out.why = reasons.get(out.code, "") if out.corrected else ""
     if len(ranked) > 1:
         # The premise was that this is one room, so a disagreement between batches
         # is evidence the premise is wrong.
@@ -716,9 +716,9 @@ def _confirm_one(out: Classification, label, mapped: str, scenes: "list", vocab,
 @dataclass
 class Split:
     """How the photographs of one ambiente divide into physical rooms."""
-    ambiente: str = ""
+    code: str = ""
     rooms: "list[list]" = field(default_factory=list)   # scenes, in room order
-    porque: str = ""
+    why: str = ""
     calls: int = 0
     seconds: float = 0.0
     model: str = ""
@@ -730,8 +730,8 @@ class Split:
         return not self.error
 
 
-def build_split_prompt(ambiente: str, scenes: "list") -> str:
-    lines = [f"Every photograph below has been identified as `{ambiente}`.",
+def build_split_prompt(code: str, scenes: "list") -> str:
+    lines = [f"Every photograph below has been identified as `{code}`.",
              f"You are shown {len(scenes)} of them, in the order listed here.",
              "",
              "Say which are the same physical room. Answer with the JSON object "
@@ -752,7 +752,7 @@ def parse_split(text: str) -> dict:
     return data
 
 
-def split_rooms(ambiente: str, scenes: "list", cache: dict, split_prompt: str,
+def split_rooms(code: str, scenes: "list", cache: dict, split_prompt: str,
                 model: str = CLASSIFY_MODEL) -> Split:
     """Divide one ambiente's photographs into physical rooms. Never raises.
 
@@ -766,7 +766,7 @@ def split_rooms(ambiente: str, scenes: "list", cache: dict, split_prompt: str,
     exist and writes it into a filename that reaches a client, and no click undoes
     that once the job has moved on.
     """
-    out = Split(ambiente=ambiente, model=model, rooms=[list(scenes)])
+    out = Split(code=code, model=model, rooms=[list(scenes)])
     t0 = time.time()
     if len(scenes) < 2:
         return out
@@ -778,7 +778,7 @@ def split_rooms(ambiente: str, scenes: "list", cache: dict, split_prompt: str,
     by_name = {fold(s.lead.path.name): s for s in scenes}
     try:
         urls = [upload_for_vision(s.lead.proxy, cache) for s in scenes]
-        data, _ = ask(build_split_prompt(ambiente, scenes), split_prompt, urls,
+        data, _ = ask(build_split_prompt(code, scenes), split_prompt, urls,
                       model=model, parse=parse_split,
                       temperature=CLASSIFY_TEMPERATURE,
                       # Faked: one room, every file in it — the usual answer.
@@ -819,7 +819,7 @@ def split_rooms(ambiente: str, scenes: "list", cache: dict, split_prompt: str,
     # photographs of, and it should be the `_01`.
     rooms.sort(key=lambda r: (-len(r), min(s.lead.path.name for s in r)))
     out.rooms = rooms
-    out.porque = str(data.get("why", "") or "").strip() if len(rooms) > 1 else ""
+    out.why = str(data.get("why", "") or "").strip() if len(rooms) > 1 else ""
     if len(rooms) > 1:
         out.note = (f"{len(rooms)} rooms: "
                     + " · ".join(f"{len(r)} photo(s)" for r in out.rooms))

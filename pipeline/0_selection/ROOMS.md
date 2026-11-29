@@ -279,7 +279,7 @@ markdown fence:
   apart: "different beds, and the second one's window looks onto the back", not
   "they are distinct rooms".
 
-===== END OF AMBIENTES — everything below is NOT used by any script =====
+===== END OF ROOMS — everything below is NOT used by any script =====
 
 ## How this file is read
 
@@ -297,7 +297,7 @@ markdown fence:
 | `===== SPLIT PROMPT` | "Which of these bedrooms are the same bedroom?" | an ambiente holds 2+ photographs |
 
 Each block runs from its own marker line to the next marker line, and the last
-one ends at `===== END OF AMBIENTES`. All four `=====` lines must stay exactly as
+one ends at `===== END OF ROOMS`. All four `=====` lines must stay exactly as
 they are: `ambientes.py` refuses to run without any of them, rather than risk
 sending this documentation to the model as part of a prompt — the same guard
 `cull.py` puts on `RULES.md` and `enhance.py` puts on `PROMPT.md`.

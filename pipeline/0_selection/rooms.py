@@ -34,7 +34,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "shared"))
 import paths  # noqa: E402
 
-AMBIENTES_PATH = paths.ROOMS_VOCAB
+VOCAB_PATH = paths.ROOMS_VOCAB
 
 # Three prompts, three questions, three blocks. Each runs from its own marker to
 # the next one in this list; the last runs to PROMPT_END.
@@ -50,14 +50,14 @@ PROMPT_MARKERS = [
     ("name", "===== NAME PROMPT"),         # no label — what is this one photograph?
     ("split", "===== SPLIT PROMPT"),       # which of these are the same room?
 ]
-PROMPT_END = "===== END OF AMBIENTES"
+PROMPT_END = "===== END OF ROOMS"
 
 # A slug is uppercase letters and underscores, never a digit — the digits are what
 # separate the name from the numbers that follow it. `[A-Z][A-Z_]*` greedily eats
 # `POWDER_ROOM` and stops at the first digit group, which is why the two numeric
 # fields can be anchored at the end without ambiguity.
 SLUG_RE = re.compile(r"^[A-Z][A-Z_]*$")
-NAME_RE = re.compile(r"^(?P<ambiente>[A-Z][A-Z_]*)_(?P<sala>\d{2})_(?P<n>\d{4})$")
+NAME_RE = re.compile(r"^(?P<code>[A-Z][A-Z_]*)_(?P<index>\d{2})_(?P<n>\d{4})$")
 
 # This is the only NAME_RE in the project. There used to be three — copies in
 # `organize.py` and `review.py`, justified by "a sibling folder whose name has
@@ -94,7 +94,7 @@ RESULT_SUFFIX_RE = re.compile(r"(_edit|_final|_enhanced)(_\d+)?$")
 CODE_ROW_RE = re.compile(r"^`(?P<prefix>[A-Za-z][A-Za-z_]{0,7})(?P<sep>[-_ ]?)N+`$")
 
 
-class AmbientesError(Exception):
+class RoomsError(Exception):
     """ROOMS.md is missing or unusable. Fatal — there is no safe default."""
 
 
@@ -132,13 +132,13 @@ def parse_name(stem: str) -> "tuple[str, int, int] | None":
     """
     stem = RESULT_SUFFIX_RE.sub("", stem)
     if m := NAME_RE.match(stem):
-        return m.group("ambiente"), int(m.group("sala")), int(m.group("n"))
+        return m.group("code"), int(m.group("index")), int(m.group("n"))
     return None
 
 
-def format_name(ambiente: str, sala: int, n: int) -> str:
+def format_name(code: str, index: int, n: int) -> str:
     """`("BEDROOM", 2, 1)` -> `BEDROOM_02_0001`. No extension."""
-    return f"{ambiente}_{sala:02d}_{n:04d}"
+    return f"{code}_{index:02d}_{n:04d}"
 
 
 # ------------------------------------------------------------- the vocabulary
@@ -243,10 +243,10 @@ class Vocabulary:
 
 
 def load(path: "Path | None" = None) -> Vocabulary:
-    """Parse ROOMS.md. Raises AmbientesError with something actionable in it."""
-    path = path or AMBIENTES_PATH
+    """Parse ROOMS.md. Raises RoomsError with something actionable in it."""
+    path = path or VOCAB_PATH
     if not path.exists():
-        raise AmbientesError(
+        raise RoomsError(
             f"no vocabulary file at {_rel(path)} — the canonical room names and the "
             "classification prompt both live there")
     raw = path.read_text(encoding="utf-8")
@@ -272,8 +272,8 @@ def load(path: "Path | None" = None) -> Vocabulary:
         if not SLUG_RE.match(slug):
             continue
         if slug in v.categories:
-            raise AmbientesError(f"{_rel(path)} lists `{slug}` twice — one row per "
-                                 "ambiente, or the categoria is ambiguous")
+            raise RoomsError(f"{_rel(path)} lists `{slug}` twice — one row per "
+                             "ambiente, or the categoria is ambiguous")
         v.order.append(slug)
         v.categories[slug] = category
         for kw in synonyms.split(","):
@@ -282,12 +282,12 @@ def load(path: "Path | None" = None) -> Vocabulary:
                 v.synonyms.append((kw, slug))
 
     if not v.order:
-        raise AmbientesError(
+        raise RoomsError(
             f"{_rel(path)} has no ambiente rows — the vocabulary table needs "
             "`| SLUG | categoria | synonyms |` lines with the slug in caps")
     if UNKNOWN not in v.categories:
-        raise AmbientesError(f"{_rel(path)} has no `{UNKNOWN}` row — it is what an "
-                             "unrecognised room falls back to, so it has to exist")
+        raise RoomsError(f"{_rel(path)} has no `{UNKNOWN}` row — it is what an "
+                         "unrecognised room falls back to, so it has to exist")
     # Longest first, so a specific keyword is reached before the general one it
     # contains when the positions tie.
     v.synonyms.sort(key=lambda t: -len(t[0]))
@@ -327,7 +327,7 @@ def _prompts(raw: str, path: Path) -> "dict[str, str]":
     missing = [m for _, m, at in found if at is None]
     if missing or end_at is None:
         missing += [PROMPT_END] if end_at is None else []
-        raise AmbientesError(
+        raise RoomsError(
             f"{_rel(path)} is missing its marker line(s): {', '.join(missing)}. "
             "A marker has to start its own line — naming one in prose is not the "
             "same thing. Without them the documentation around them would be sent "
@@ -336,7 +336,7 @@ def _prompts(raw: str, path: Path) -> "dict[str, str]":
     starts = [(key, at) for key, _, at in found]
     if [at for _, at in starts] != sorted(at for _, at in starts) or \
             starts[-1][1] > end_at:
-        raise AmbientesError(
+        raise RoomsError(
             f"{_rel(path)} has its prompt blocks out of order. They must appear as "
             + " then ".join(m for _, m in PROMPT_MARKERS)
             + f", then {PROMPT_END}, because each one ends where the next begins.")
@@ -348,7 +348,7 @@ def _prompts(raw: str, path: Path) -> "dict[str, str]":
         # says "everything below IS sent to the model" — is not sent to the model.
         body = raw[raw.index("\n", at) + 1:end].strip()
         if len(body) < 200:
-            raise AmbientesError(
+            raise RoomsError(
                 f"{_rel(path)} has only {len(body)} characters in its `{key}` prompt "
                 "block — that looks like a bad edit, not a prompt")
         out[key] = body
@@ -372,7 +372,7 @@ def _table_rows(raw: str) -> "list[list[str]]":
 # ---------------------------------------------------------------- numbering
 
 def number_rooms(groups: "list") -> None:
-    """Set `sala_idx` on each group: which physical room of its kind this is.
+    """Set `room_index` on each group: which physical room of its kind this is.
 
     Groups arrive in walkthrough order — the photographer numbered their files as
     they walked the property, which beats anything inferred — so the first bedroom
@@ -380,9 +380,9 @@ def number_rooms(groups: "list") -> None:
     """
     seen: "dict[str, int]" = {}
     for g in groups:
-        slug = g.ambiente or UNKNOWN
+        slug = g.code or UNKNOWN
         seen[slug] = seen.get(slug, 0) + 1
-        g.sala_idx = seen[slug]
+        g.room_index = seen[slug]
 
 
 # ------------------------------------------------------------- the catalogue
@@ -390,9 +390,9 @@ def number_rooms(groups: "list") -> None:
 @dataclass
 class Row:
     """One photo in a job's `rooms.md`."""
-    ambiente: str       # the answer in force — the column you edit
-    visto: str          # what the last run's check actually saw
-    sala: int
+    code: str           # the answer in force — the `Room` column you edit
+    seen: str           # what the last run's check actually saw
+    index: int          # which room of that kind — the `Index` column
     label: str          # what the photographer called the room, verbatim
     filename: str       # the source file, as it sits in source/
     source: str         # keyword | filename | vision | manual
@@ -410,7 +410,7 @@ class Row:
         unlabelled folder is not deterministic and does disagree with itself
         occasionally; without this, that drift would be recorded as your decision.
         """
-        return bool(self.visto) and self.ambiente != self.visto
+        return bool(self.seen) and self.code != self.seen
 
 
 HEADER = """# {delivery} — Rooms
@@ -478,7 +478,7 @@ def write_catalog(shoot: Path, rows: "list[Row]", fingerprint: str,
                     "checked against the pictures.")
 
     head = list(COLUMNS)
-    body = [[r.ambiente, r.visto or "—", f"{r.sala:02d}", r.label or "—",
+    body = [[r.code, r.seen or "—", f"{r.index:02d}", r.label or "—",
              f"`{r.filename}`", r.source, r.note or "—"] for r in rows]
     width = [max(len(c) for c in (h, *(b[i] for b in body)))
              for i, h in enumerate(head)] if body else [len(h) for h in head]
@@ -513,15 +513,15 @@ def read_catalog(shoot: Path) -> "dict[str, Row]":
     for cells in _table_rows(path.read_text(encoding="utf-8")):
         if len(cells) != len(COLUMNS):
             continue
-        ambiente, visto, sala, label, filename, source, note = cells
-        if not SLUG_RE.match(ambiente):
+        code, seen, index, label, filename, source, note = cells
+        if not SLUG_RE.match(code):
             continue
         filename = filename.strip("`")
         if not filename or filename == "—":
             continue
         out[fold_name(filename)] = Row(
-            ambiente=ambiente, visto="" if visto == "—" else visto,
-            sala=int(sala) if sala.isdigit() else 1,
+            code=code, seen="" if seen == "—" else seen,
+            index=int(index) if index.isdigit() else 1,
             label="" if label == "—" else label, filename=filename,
             source=source, note="" if note == "—" else note)
     return out
@@ -540,7 +540,7 @@ def main() -> None:
     """Show the vocabulary, or test what a label maps to."""
     try:
         v = load()
-    except AmbientesError as e:
+    except RoomsError as e:
         sys.exit(f"error: {e}")
 
     labels = sys.argv[1:]

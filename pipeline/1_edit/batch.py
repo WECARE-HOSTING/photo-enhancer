@@ -210,7 +210,7 @@ def serve_gate(job: Path, folder: Path, allowed: bool, photos: int) -> None:
     if not serve.enabled(allowed):
         return
     serve.run(root=folder, page=review.NAME, actions=gate_actions(job),
-              title=job.name, counts={"fotos": photos})
+              title=job.name, counts={"photos": photos})
 
 
 def approve(job: Path, folder: Path) -> None:

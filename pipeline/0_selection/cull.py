@@ -386,15 +386,15 @@ class Scene:
     # filename is built from, so it is the one field here that a client ever sees.
     # `room` above stays the photographer's own words, kept for the catalogue and
     # for the sheet's headings; it is evidence, not the answer.
-    ambiente: "str | None" = None
-    ambiente_visto: "str | None" = None   # what this run's check saw, before your edits
-    ambiente_source: str = ""          # keyword | filename | vision | manual
-    ambiente_note: str = ""
+    code: "str | None" = None
+    code_seen: "str | None" = None      # what this run's check saw, before your edits
+    code_source: str = ""               # keyword | filename | vision | manual
+    code_note: str = ""
 
     # *Which* room of that kind, when a model worked it out by looking. 1 means
-    # "no opinion", never "explicitly the first" — see `group_rooms.sala_hint`,
+    # "no opinion", never "explicitly the first" — see `group_rooms.index_hint`,
     # which is where this is read and where your own `rooms.md` outranks it.
-    sala_hint: int = 1
+    index_hint: int = 1
 
     # Filled by the vision pass, when it runs. `chosen` is what pre-ticks the
     # tile; `reason` is the sentence that justifies it, in Portuguese, and travels
@@ -724,7 +724,7 @@ def hamming(a: str, b: str) -> int:
     return bin(int(a, 16) ^ int(b, 16)).count("1")
 
 
-def cluster_scenes(scenes: "list[Scene]", by_ambiente: bool = False) -> int:
+def cluster_scenes(scenes: "list[Scene]", by_code: bool = False) -> int:
     """Group scenes that show the same thing. Returns the cluster count.
 
     Clustering is confined to one room at a time. A bathroom and a bedroom can
@@ -737,7 +737,7 @@ def cluster_scenes(scenes: "list[Scene]", by_ambiente: bool = False) -> int:
     and on a delivery where every file carries the same one — `casa lagoa-29.jpg`,
     `casa lagoa-30.jpg` — that is not a room at all: the bucket is the whole house,
     and the union-find is free to merge a bedroom into a kitchen. The second pass
-    runs after classification with `by_ambiente=True`, when there is a real room to
+    runs after classification with `by_code=True`, when there is a real room to
     confine it to. It costs nothing — no API, no file reading, just pixels already
     in hand — and without it the near-duplicate count on such a delivery is
     measured across the wrong set, which is what put two views of one corner in the
@@ -745,7 +745,7 @@ def cluster_scenes(scenes: "list[Scene]", by_ambiente: bool = False) -> int:
     """
     buckets: "dict[str, list[Scene]]" = defaultdict(list)
     for s in scenes:
-        key = (s.ambiente or "") if by_ambiente else (s.room or "")
+        key = (s.code or "") if by_code else (s.room or "")
         buckets[f"{s.area or ''}/{key}"].append(s)
 
     next_id = 0
@@ -865,10 +865,10 @@ class RoomGroup:
 
     # One group is one physical room, so the canonical name and its index belong
     # here rather than on every scene inside it.
-    ambiente: str = rooms.UNKNOWN
-    sala_idx: int = 1
-    ambiente_source: str = ""
-    ambiente_note: str = ""
+    code: str = rooms.UNKNOWN
+    room_index: int = 1
+    code_source: str = ""
+    code_note: str = ""
 
     @property
     def angles(self) -> int:
@@ -886,12 +886,12 @@ class RoomGroup:
         photographer's label is not one, because two areas of a delivery can both
         hold a `Piscina` and the sheet used to file them under one heading.
         """
-        return f"{self.ambiente}_{self.sala_idx:02d}"
+        return f"{self.code}_{self.room_index:02d}"
 
     @property
     def heading(self) -> str:
         bits = [self.name]
-        if self.room and fold(self.room) != fold(self.ambiente):
+        if self.room and fold(self.room) != fold(self.code):
             bits.append(self.room)
         if self.area:
             bits.append(self.area)
@@ -899,7 +899,7 @@ class RoomGroup:
 
     @property
     def corrected(self) -> bool:
-        return self.ambiente_source in ("vision", "manual")
+        return self.code_source in ("vision", "manual")
 
     @property
     def can_grow(self) -> bool:
@@ -913,7 +913,7 @@ class RoomGroup:
 def by_hand(s: "Scene", prior: "dict | None") -> bool:
     """True when a person settled this photograph's room: its row in `rooms.md`
     says `manual`, or this run already honoured a hand edit on it."""
-    if s.ambiente_source == "manual":
+    if s.code_source == "manual":
         return True
     row = next((prior[k] for k in (rooms.fold_name(f.path.name) for f in s.frames)
                 if k in prior), None) if prior else None
@@ -949,7 +949,7 @@ def labels_distinguish(scenes: "list[Scene]",
     seen: "dict[tuple, set]" = defaultdict(set)
     for s in scenes:
         if s.room and not by_hand(s, prior):
-            seen[(s.area or "", s.ambiente or "")].add((s.room_order, s.room))
+            seen[(s.area or "", s.code or "")].add((s.room_order, s.room))
     return {key for key, labels in seen.items() if len(labels) > 1}
 
 
@@ -963,14 +963,14 @@ def group_rooms(scenes: "list[Scene]", rules: Rules,
     inferred from timestamps.
 
     Called twice per run, and the two calls mean different things. The first is
-    provisional: `ambiente` is still empty on every scene, so it buckets by the
+    provisional: `code` is still empty on every scene, so it buckets by the
     photographer's label alone, purely to gather each room's photographs into one
     cheap batch for the classification pass. The second runs after that pass, when
-    `ambiente` is filled in, and it is the authoritative one — `ambiente` is part
+    `code` is filled in, and it is the authoritative one — `code` is part
     of the key, so a stray photograph the model found in the wrong folder splits
     off into its own room instead of merely being flagged inside the wrong one.
 
-    `prior` is the catalogue, and its `Sala` column joins the key. That is the
+    `prior` is the catalogue, and its `Index` column joins the key. That is the
     only way to say *two rooms of the same kind* when nothing in the delivery says
     it for you — a photographer who files bedrooms into `2_Quarto_1/` and
     `3_Quarto_2/` is separated by `room_order` above, but one who hands over a
@@ -978,19 +978,19 @@ def group_rooms(scenes: "list[Scene]", rules: Rules,
     The contact sheet is where that number gets set, because seeing it is what tells
     you the rooms are different.
 
-    Unlike `ambiente`, this needs no `Visto` column to prove a person wrote it.
-    `Sala` comes from the grouping and from nothing else — no model recomputes it,
+    Unlike `code`, this needs no `Seen` column to prove a person wrote it.
+    `Index` comes from the grouping and from nothing else — no model recomputes it,
     so there is no drift to mistake for a decision. Feeding it back in is stable:
     the same numbers come out that went in.
     """
-    def sala_hint(s: "Scene") -> int:
+    def index_hint(s: "Scene") -> int:
         """This scene's room number. Yours first, then the model's, then 1.
 
         Three sources, in that order of authority, and the order is the point:
 
-        1. **The `Sala` column of `rooms.md`**, when its row still applies. You
+        1. **The `Index` column of `rooms.md`**, when its row still applies. You
            wrote it, so nothing recomputes it.
-        2. **`s.sala_hint`**, set by `split_ambientes` — the pass that looks at the
+        2. **`s.index_hint`**, set by `split_codes` — the pass that looks at the
            bedrooms and says which are the same bedroom. It is the only source that
            can answer this at all for a flat folder of camera filenames, where
            nothing in a name or a folder distinguishes two rooms of one kind.
@@ -1009,7 +1009,7 @@ def group_rooms(scenes: "list[Scene]", rules: Rules,
         photograph, whose name a client eventually reads. Two ways that happens,
         and they need different tests:
 
-        - **You changed the `Ambiente` by hand.** `row.edited` catches it, and
+        - **You changed the `Room` by hand.** `row.edited` catches it, and
           nothing else does: by the time this runs the catalogue has already been
           applied to the scene, so comparing the row's ambiente to the scene's
           compares a value with itself and is always true. That vacuous check was
@@ -1018,25 +1018,25 @@ def group_rooms(scenes: "list[Scene]", rules: Rules,
           scene's ambiente is the model's fresh answer and the row's is stale, so
           comparing them does work — this is the case it was written for.
 
-        Changing only the `Sala` leaves `Ambiente` and `Visto` agreeing, so
+        Changing only the `Index` leaves `Room` and `Seen` agreeing, so
         `edited` stays false and the number is kept. That is the whole feature —
         and it is also what keeps the split pass from ever overwriting you, without
-        needing a `Sala vista` column to prove which of you wrote the number. A row
+        needing an `Index seen` column to prove which of you wrote the number. A row
         that still applies wins; only when it does not does the model's answer get
         a hearing.
         """
         if not prior:
-            return s.sala_hint
+            return s.index_hint
         row = next((prior[k] for k in
                     (rooms.fold_name(f.path.name) for f in s.frames)
                     if k in prior), None)
         if not row or row.edited:
-            return s.sala_hint
-        return row.sala if row.ambiente == s.ambiente else s.sala_hint
+            return s.index_hint
+        return row.index if row.code == s.code else s.index_hint
 
     # The label earns a place in the key only where it actually separates rooms.
     # Where it does not, leaving it in splits on a difference that is about
-    # filenames rather than about rooms, and `sala_hint` above — your catalogue,
+    # filenames rather than about rooms, and `index_hint` above — your catalogue,
     # then the split pass — is left with nothing to decide.
     divides = labels_distinguish(scenes, prior)
 
@@ -1050,7 +1050,7 @@ def group_rooms(scenes: "list[Scene]", rules: Rules,
     walk: "dict[tuple, int]" = {}
     for s in scenes:
         if s.room and s.room_order is not None and not by_hand(s, prior):
-            key = (s.area or "", s.ambiente or "")
+            key = (s.area or "", s.code or "")
             walk[key] = min(walk.get(key, 99), s.room_order)
 
     buckets: "dict[tuple, list[Scene]]" = defaultdict(list)
@@ -1059,17 +1059,17 @@ def group_rooms(scenes: "list[Scene]", rules: Rules,
         if by_hand(s, prior):
             filed.append(s)
             continue
-        if (s.area or "", s.ambiente or "") in divides:
+        if (s.area or "", s.code or "") in divides:
             room_key = (s.room_order if s.room_order is not None else 99,
                         s.room or "unlabelled")
         else:
-            room_key = (walk.get((s.area or "", s.ambiente or ""), 99), "")
+            room_key = (walk.get((s.area or "", s.code or ""), 99), "")
         buckets[(s.area_order if s.area_order is not None else 99,
                  s.area or "",
                  room_key[0],
                  room_key[1],
-                 s.ambiente or "",
-                 sala_hint(s))].append(s)
+                 s.code or "",
+                 index_hint(s))].append(s)
 
     # A photograph a person filed by hand joins the room its number names — the
     # Nth room of its ambiente, counted the way `number_rooms` will count them —
@@ -1082,15 +1082,15 @@ def group_rooms(scenes: "list[Scene]", rules: Rules,
     for key in sorted(buckets):
         made[key[4]].append(key)
     for s in filed:
-        n, there = sala_hint(s), made.get(s.ambiente or "", [])
+        n, there = index_hint(s), made.get(s.code or "", [])
         if 1 <= n <= len(there):
             buckets[there[n - 1]].append(s)
         else:
             buckets[(s.area_order if s.area_order is not None else 99, s.area or "",
-                     10 ** 6, "", s.ambiente or "", n)].append(s)
+                     10 ** 6, "", s.code or "", n)].append(s)
 
     out = []
-    for (_, area, _, room, ambiente, _), group in sorted(buckets.items()):
+    for (_, area, _, room, code, _), group in sorted(buckets.items()):
         ranked = rank_within_cluster(group)
         clusters = [ranked[cid] for cid in
                     sorted(ranked, key=lambda c: min(
@@ -1099,8 +1099,8 @@ def group_rooms(scenes: "list[Scene]", rules: Rules,
         # `Sala Cobertura` is filed as `LIVING`/social by the vocabulary rather than
         # re-derived from free text here. Before the first pass has run there is
         # no ambiente yet, and RULES.md's own keyword matching stands in.
-        if ambiente and vocab:
-            category = vocab.category(ambiente)
+        if code and vocab:
+            category = vocab.category(code)
             priority = rules.priority_for(category)
         else:
             priority, category = rules.category(room)
@@ -1111,9 +1111,9 @@ def group_rooms(scenes: "list[Scene]", rules: Rules,
         room = room or lead.room or ""
         out.append(RoomGroup(room=room, area=area or None, priority=priority,
                              category=category, clusters=clusters,
-                             ambiente=ambiente or rooms.UNKNOWN,
-                             ambiente_source=lead.ambiente_source,
-                             ambiente_note=lead.ambiente_note))
+                             code=code or rooms.UNKNOWN,
+                             code_source=lead.code_source,
+                             code_note=lead.code_note))
     if not vocab:
         return out
 
@@ -1133,8 +1133,8 @@ def group_rooms(scenes: "list[Scene]", rules: Rules,
     # photographer first walked into one.
     first_seen: "dict[str, int]" = {}
     for i, g in enumerate(out):
-        first_seen.setdefault(g.ambiente, i)
-    out.sort(key=lambda g: (first_seen[g.ambiente], g.sala_idx))
+        first_seen.setdefault(g.code, i)
+    out.sort(key=lambda g: (first_seen[g.code], g.room_index))
     return out
 
 
@@ -1240,27 +1240,27 @@ def write_contact_sheet(job: Path, groups: "list[RoomGroup]", prof: Profile,
     rows: "list[str]" = []
     open_section = None
     for g in groups:
-        if g.ambiente != open_section:
+        if g.code != open_section:
             if open_section is not None:
                 rows.append("</section>")
-            n_rooms = sum(1 for x in groups if x.ambiente == g.ambiente)
-            rows.append(f'<section data-ambiente="{html.escape(g.ambiente)}">')
+            n_rooms = sum(1 for x in groups if x.code == g.code)
+            rows.append(f'<section data-code="{html.escape(g.code)}">')
             rows.append(
-                f'<h1 class="amb">{html.escape(g.ambiente)}'
+                f'<h1 class="amb">{html.escape(g.code)}'
                 f'<small>{html.escape(g.category)}'
                 + (f" · {n_rooms} rooms" if n_rooms > 1 else "")
                 + "</small></h1>")
-            open_section = g.ambiente
+            open_section = g.code
 
         capped = " · all it has" if g.angles < rules.base_per_room else ""
         badge = ""
-        if g.ambiente_source == "manual":
+        if g.code_source == "manual":
             badge = '<b class="fix">yours</b>'
-        elif g.ambiente_source == "vision":
+        elif g.code_source == "vision":
             badge = ('<b class="fix" title="'
-                     + html.escape(g.ambiente_note or "corrected from the pictures")
+                     + html.escape(g.code_note or "corrected from the pictures")
                      + '">corrected</b>')
-        elif g.ambiente_source in ("keyword", "none"):
+        elif g.code_source in ("keyword", "none"):
             badge = '<b class="unv" title="not checked against the pictures">?</b>'
         rows.append(
             f'<h2 data-room="{html.escape(g.name)}">'
@@ -1368,10 +1368,10 @@ def tile(job: Path, s: Scene, g: RoomGroup, best: bool, siblings: int) -> str:
     # geladeira" while the classification note, visible nowhere on this page, said
     # it was a terrace with hammocks and a sea view.
     if s.not_this_room:
-        marks += (f'<span class="flag">não é {html.escape(g.ambiente)}? '
+        marks += (f'<span class="flag">não é {html.escape(g.code)}? '
                   f'{html.escape(s.not_this_room)}</span>')
-    if s.ambiente_note:
-        marks += (f'<span class="saw"><b>viu</b> {html.escape(s.ambiente_note)}</span>')
+    if s.code_note:
+        marks += (f'<span class="saw"><b>viu</b> {html.escape(s.code_note)}</span>')
     if s.reason:
         marks += f'<span class="why"><b>escolheu</b> {html.escape(s.reason)}</span>'
 
@@ -1838,7 +1838,7 @@ def main() -> None:
         sys.exit(f"error: {e}")
     try:
         vocab = rooms.load()
-    except rooms.AmbientesError as e:
+    except rooms.RoomsError as e:
         sys.exit(f"error: {e}")
 
     root, job = find_shoot(args.job)
@@ -2004,14 +2004,14 @@ def main() -> None:
                  if kept else
                  "the room names are the filenames'\n            word, unchecked "
                  "against the pictures"))
-        verified, ambiente_note = False, (
+        verified, code_note = False, (
             "The room names were <b>not verified against the pictures</b> "
             "(<code>--no-classify</code>), so they are "
             + (f"the {kept} answer(s) already in <code>{rooms.CATALOG_NAME}</code>."
                if kept else "whatever the filenames said."))
     else:
-        verified, ambiente_note = classify_rooms(job, provisional, vocab,
-                                                 args.model, args.workers, prior)
+        verified, code_note = classify_rooms(job, provisional, vocab,
+                                             args.model, args.workers, prior)
 
     # Now that every photograph knows what *kind* of room it is, two things can be
     # asked that could not be asked before, and both have to happen before the
@@ -2020,15 +2020,15 @@ def main() -> None:
     # Which room of that kind — the only pass that can tell one bedroom from a
     # second bedroom, because it is the only one that looks at the pictures.
     if not args.no_classify:
-        split_note = split_ambientes(scenes, vocab, args.model, args.workers, prior)
+        split_note = split_codes(scenes, vocab, args.model, args.workers, prior)
         if split_note:
-            ambiente_note = (ambiente_note + " " + split_note).strip()
+            code_note = (code_note + " " + split_note).strip()
 
     # And near-duplicates, re-measured inside each real room rather than inside
     # whatever the photographer's label happened to gather. Free, and on a delivery
     # where every file carries one label it is the difference between comparing a
     # bedroom against a bedroom and comparing it against the whole house.
-    cluster_scenes(scenes, by_ambiente=True)
+    cluster_scenes(scenes, by_code=True)
 
     groups = group_rooms(scenes, rules, vocab, prior)   # authoritative
 
@@ -2127,8 +2127,8 @@ def main() -> None:
     # The naming note goes first: it is the one thing on the sheet that decides
     # what leaves this stage, so an unverified run has to say so before anything
     # else competes for attention.
-    if ambiente_note:
-        note = ambiente_note + ("<br>" + note if note else "")
+    if code_note:
+        note = code_note + ("<br>" + note if note else "")
 
     elapsed = time.time() - t0
     sheet = write_contact_sheet(job, groups, prof, rules, story, elapsed, note,
@@ -2155,21 +2155,21 @@ def main() -> None:
           f"{sum(1 for v in sizes.values() if v == 1)} singletons)")
     print(f"rooms       {labelled}/{len(scenes)} scene(s) labelled from the filename, "
           f"{named} mapped to an ambiente")
-    by_ambiente = defaultdict(int)
+    by_code = defaultdict(int)
     for g in groups:
-        by_ambiente[g.ambiente] += 1
-    print(f"ambientes   {len(by_ambiente)} ambiente(s) over {len(groups)} room(s): "
+        by_code[g.code] += 1
+    print(f"ambientes   {len(by_code)} ambiente(s) over {len(groups)} room(s): "
           + ", ".join(f"{a}×{n}" if n > 1 else a
-                      for a, n in sorted(by_ambiente.items()))[:300])
-    unknown = [g.name for g in groups if g.ambiente == rooms.UNKNOWN]
+                      for a, n in sorted(by_code.items()))[:300])
+    unknown = [g.name for g in groups if g.code == rooms.UNKNOWN]
     if unknown:
         print(f"            !! {len(unknown)} room(s) could not be named: "
               f"{', '.join(unknown[:6])}\n"
               f"               name them by hand in {rel(catalog)}, or add the "
-              f"photographer's word to\n               {rel(rooms.AMBIENTES_PATH)}")
+              f"photographer's word to\n               {rel(rooms.VOCAB_PATH)}")
     print(f"flagged     {len(flagged)} scene(s) hit a hard rule")
     print(f"rules       #{rules.fingerprint}  {rel(RULES_PATH)}")
-    print(f"vocabulary  #{vocab.fingerprint}  {rel(rooms.AMBIENTES_PATH)}")
+    print(f"vocabulary  #{vocab.fingerprint}  {rel(rooms.VOCAB_PATH)}")
 
     if prof.curate:
         lo, hi = story["target"]
@@ -2187,7 +2187,7 @@ def main() -> None:
         if unmatched:
             print(f"            !! {len(unmatched)} room(s) fell to default priority: "
                   f"{', '.join(unmatched[:6])}\n"
-                  f"               their categoria in {rel(rooms.AMBIENTES_PATH)} "
+                  f"               their categoria in {rel(rooms.VOCAB_PATH)} "
                   f"has no priority row in\n               {rel(RULES_PATH)}")
         if size_warning:
             print(f"            !! {size_warning}")
@@ -2236,7 +2236,7 @@ def serve_gate(job: Path, allowed: bool, scenes: int) -> None:
     if not serve.enabled(allowed):
         return
     serve.run(root=job, page=gate.PAGE, actions=gate_actions(job),
-              title=jobs.delivery_name(job.parent), counts={"cenas": scenes})
+              title=jobs.delivery_name(job.parent), counts={"scenes": scenes})
 
 
 def name_rooms(scenes: "list[Scene]", vocab: "rooms.Vocabulary") -> int:
@@ -2250,8 +2250,8 @@ def name_rooms(scenes: "list[Scene]", vocab: "rooms.Vocabulary") -> int:
     for s in scenes:
         slug, _ = vocab.slug_for(s.room)
         if slug:
-            s.ambiente = s.ambiente_visto = slug
-            s.ambiente_source = "keyword"
+            s.code = s.code_seen = slug
+            s.code_source = "keyword"
             named += 1
     return named
 
@@ -2272,7 +2272,7 @@ def apply_catalog(scenes: "list[Scene]", prior: dict, only_edited: bool) -> int:
       else is re-verified, because a catalogue that outranked the check would
       freeze the first answer forever and quietly stop checking.
 
-    `visto` is copied through untouched in both cases. It records what a *check*
+    `seen` is copied through untouched in both cases. It records what a *check*
     saw, and neither caller here is a check; overwriting it would erase the gap
     that proves an edit was yours.
     """
@@ -2283,10 +2283,10 @@ def apply_catalog(scenes: "list[Scene]", prior: dict, only_edited: bool) -> int:
                     if k in prior), None)
         if not row or (only_edited and not row.edited):
             continue
-        s.ambiente = row.ambiente
-        s.ambiente_visto = row.visto
-        s.ambiente_source = "manual" if row.edited else row.source
-        s.ambiente_note = row.note
+        s.code = row.code
+        s.code_seen = row.seen
+        s.code_source = "manual" if row.edited else row.source
+        s.code_note = row.note
         landed += 1
     return landed
 
@@ -2353,7 +2353,7 @@ def classify_rooms(job: Path, groups: "list[RoomGroup]",
     for g in groups:
         frames = [f for c in g.clusters for s in c for f in s.frames]
         rows = [prior.get(rooms.fold_name(f.path.name)) for f in frames]
-        edited = {r.ambiente for r in rows if r and r.edited}
+        edited = {r.code for r in rows if r and r.edited}
         if len(edited) == 1 and all(r and r.edited for r in rows):
             settled.append((g, rows[0]))
         else:
@@ -2363,7 +2363,7 @@ def classify_rooms(job: Path, groups: "list[RoomGroup]",
     # last saw, so the difference that proves it was your decision survives into the
     # next run instead of being erased by the one that honours it.
     for g, row in settled:
-        _apply_ambiente(g, row.ambiente, "manual", visto=row.visto)
+        _apply_code(g, row.code, "manual", seen=row.seen)
 
     if not fal.ready():
         print("\nambientes   not verified — FAL_KEY is not set (see _config/.env), so "
@@ -2379,7 +2379,7 @@ def classify_rooms(job: Path, groups: "list[RoomGroup]",
     model = model or vision_mod.CLASSIFY_MODEL
     # An unlabelled room is one call per photograph, not one per room, so the count
     # that matters to the person waiting — and to the bill — is photographs.
-    unlabelled = [g for g in todo if not g.ambiente_source]
+    unlabelled = [g for g in todo if not g.code_source]
     shots = sum(len([c[0] for c in g.clusters]) for g in unlabelled)
     print(f"\nambientes   verifying {len(todo)} room(s) · {model} · "
           f"{workers} at a time"
@@ -2398,7 +2398,7 @@ def classify_rooms(job: Path, groups: "list[RoomGroup]",
 
     def look(g: RoomGroup):
         leads = [c[0] for c in g.clusters]
-        return g, vision_mod.classify(g.room, g.ambiente if g.ambiente_source else None,
+        return g, vision_mod.classify(g.room, g.code if g.code_source else None,
                                       leads, vocab, url_cache, model, workers)
 
     with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
@@ -2406,17 +2406,17 @@ def classify_rooms(job: Path, groups: "list[RoomGroup]",
             g, c = fut.result()
             results[id(g)] = c
             if not c.ok:
-                print(f"  !! {(g.room or '(unlabelled)'):24s} kept {g.ambiente} "
+                print(f"  !! {(g.room or '(unlabelled)'):24s} kept {g.code} "
                       f"— {c.error}")
             elif c.per_image:
                 print(f"  ??  {(g.room or '(unlabelled)'):24s} unsorted — named "
                       "each photo")
-            elif c.corrigido:
+            elif c.corrected:
                 print(f"  ->  {(g.room or '(unlabelled)'):24s} "
-                      f"{g.ambiente or '?'} -> {c.ambiente}"
-                      + (f"  ({c.porque})" if c.porque else ""))
+                      f"{g.code or '?'} -> {c.code}"
+                      + (f"  ({c.why})" if c.why else ""))
             else:
-                print(f"  ok  {(g.room or '(unlabelled)'):24s} {c.ambiente}")
+                print(f"  ok  {(g.room or '(unlabelled)'):24s} {c.code}")
             if c.note:
                 print(f"      {c.note}")
 
@@ -2425,7 +2425,7 @@ def classify_rooms(job: Path, groups: "list[RoomGroup]",
         c = results.get(id(g))
         if not c or not c.ok:
             continue
-        if c.corrigido and not c.per_image:
+        if c.corrected and not c.per_image:
             corrected += 1
         # `filename` means the label was read *and* the pictures agreed with it,
         # which is a stronger claim than `keyword` — that one is only ever a guess
@@ -2437,8 +2437,8 @@ def classify_rooms(job: Path, groups: "list[RoomGroup]",
         # under KITCHEN. Every photograph below gets its own answer or an honest
         # unknown, and nothing falls back to the room.
         if not c.per_image:
-            _apply_ambiente(g, c.ambiente, "vision" if c.corrigido else "filename",
-                            c.porque if c.corrigido else "")
+            _apply_code(g, c.code, "vision" if c.corrected else "filename",
+                        c.why if c.corrected else "")
         # Per-photo answers are set on the scene, and the second grouping pass is
         # what actually moves them — a photograph of somewhere else becomes its own
         # room rather than a footnote inside the wrong one.
@@ -2475,9 +2475,9 @@ def classify_rooms(job: Path, groups: "list[RoomGroup]",
             if answer is None:
                 continue                 # confirm mode: no stray, the room's answer stands
             for s in cluster:
-                s.ambiente = s.ambiente_visto = answer
-                s.ambiente_source = source
-                s.ambiente_note = note
+                s.code = s.code_seen = answer
+                s.code_source = source
+                s.code_note = note
                 moved += source == "vision"
                 unnamed += source == "none"
         if c.per_image:
@@ -2490,11 +2490,11 @@ def classify_rooms(job: Path, groups: "list[RoomGroup]",
                 row = next((prior[rooms.fold_name(f.path.name)]
                             for f in s.frames
                             if rooms.fold_name(f.path.name) in prior), None)
-                if row and row.edited and row.ambiente != s.ambiente:
-                    # `ambiente_visto` keeps what the check just saw, so the gap
+                if row and row.edited and row.code != s.code:
+                    # `code_seen` keeps what the check just saw, so the gap
                     # that marks this as yours is still there on the next run.
-                    s.ambiente, s.ambiente_source = row.ambiente, "manual"
-                    s.ambiente_note = ""
+                    s.code, s.code_source = row.code, "manual"
+                    s.code_note = ""
 
     calls = sum(c.calls for c in results.values())
     failed = [g.room or "(unlabelled)" for g in todo
@@ -2525,17 +2525,17 @@ def classify_rooms(job: Path, groups: "list[RoomGroup]",
     return True, note.strip()
 
 
-def split_ambientes(scenes: "list[Scene]", vocab: "rooms.Vocabulary",
-                    model: "str | None", workers: int, prior: dict) -> str:
+def split_codes(scenes: "list[Scene]", vocab: "rooms.Vocabulary",
+                model: "str | None", workers: int, prior: dict) -> str:
     """Work out which photographs of one kind of room are the *same* room.
 
-    Sets `sala_hint` on the scenes; `group_rooms` is what turns that into
+    Sets `index_hint` on the scenes; `group_rooms` is what turns that into
     `BEDROOM_02`. Returns a note for the sheet, and is never fatal — an ambiente
     this cannot split stays as one room, which is where it was already.
 
     **This is the only pass in the stage that can answer the question at all.**
     Every other source of a physical room is a token: a numbered folder, a
-    photographer's label, a `Sala` you typed. A flat folder of `IMG_9620.HEIC` has
+    photographer's label, an `Index` you typed. A flat folder of `IMG_9620.HEIC` has
     none of them, so two bedrooms arrive as one bedroom and the delivery goes out
     with six photographs under `BEDROOM_01`. A perceptual hash cannot stand in for
     it either, and not marginally: two views of one room from opposite corners hash
@@ -2553,17 +2553,17 @@ def split_ambientes(scenes: "list[Scene]", vocab: "rooms.Vocabulary",
 
     # Grouped by area as well as ambiente: two wings of a property can each hold a
     # `Piscina`, and those are two pools whatever a model makes of the pictures.
-    by_ambiente: "dict[tuple, list[Scene]]" = defaultdict(list)
+    by_code: "dict[tuple, list[Scene]]" = defaultdict(list)
     for s in scenes:
-        if s.ambiente and s.ambiente != rooms.UNKNOWN:
-            by_ambiente[(s.area or "", s.ambiente)].append(s)
+        if s.code and s.code != rooms.UNKNOWN:
+            by_code[(s.area or "", s.code)].append(s)
 
     def settled(s: "Scene") -> bool:
         """True when `rooms.md` already answers this photograph's room number."""
         row = next((prior[k] for k in
                     (rooms.fold_name(f.path.name) for f in s.frames)
                     if k in prior), None)
-        return bool(row) and not row.edited and row.ambiente == s.ambiente
+        return bool(row) and not row.edited and row.code == s.code
 
     # Nothing to ask where the photographer's own labels already separate the
     # rooms, and no right to overrule them: someone who filed into `2_Quarto_1/`
@@ -2574,7 +2574,7 @@ def split_ambientes(scenes: "list[Scene]", vocab: "rooms.Vocabulary",
     divides = labels_distinguish(scenes, prior)
 
     todo = {}
-    for key, group in by_ambiente.items():
+    for key, group in by_code.items():
         if len(group) < 2 or key in divides:
             continue
         if all(settled(s) for s in group):
@@ -2590,19 +2590,19 @@ def split_ambientes(scenes: "list[Scene]", vocab: "rooms.Vocabulary",
     t0 = time.time()
     splits: "list" = []
     with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
-        futures = [pool.submit(vision_mod.split_rooms, amb, group, url_cache,
+        futures = [pool.submit(vision_mod.split_rooms, code, group, url_cache,
                                vocab.split_prompt, model)
-                   for (_, amb), group in todo.items()]
+                   for (_, code), group in todo.items()]
         for fut in as_completed(futures):
             sp = fut.result()
             splits.append(sp)
             if not sp.ok:
-                print(f"  !! {sp.ambiente:22s} kept as one room — {sp.error}")
+                print(f"  !! {sp.code:22s} kept as one room — {sp.error}")
             elif len(sp.rooms) > 1:
-                print(f"  ->  {sp.ambiente:22s} {len(sp.rooms)} rooms"
-                      + (f"  ({sp.porque})" if sp.porque else ""))
+                print(f"  ->  {sp.code:22s} {len(sp.rooms)} rooms"
+                      + (f"  ({sp.why})" if sp.why else ""))
             else:
-                print(f"  ok  {sp.ambiente:22s} one room")
+                print(f"  ok  {sp.code:22s} one room")
             if sp.note and sp.ok and len(sp.rooms) == 1:
                 print(f"      {sp.note}")
 
@@ -2613,7 +2613,7 @@ def split_ambientes(scenes: "list[Scene]", vocab: "rooms.Vocabulary",
         found += len(sp.rooms) - 1
         for idx, room in enumerate(sp.rooms, 1):
             for s in room:
-                s.sala_hint = idx
+                s.index_hint = idx
 
     calls = sum(sp.calls for sp in splits)
     print(f"cômodos     {found} extra room(s) found · {calls} call(s) · "
@@ -2622,27 +2622,27 @@ def split_ambientes(scenes: "list[Scene]", vocab: "rooms.Vocabulary",
         return ""
     # Sorted: `splits` is in thread-completion order, and a page whose text
     # changes between two runs on the same delivery is one nobody can diff.
-    which = ", ".join(f"{sp.ambiente} ×{len(sp.rooms)}"
-                      for sp in sorted(splits, key=lambda sp: sp.ambiente)
+    which = ", ".join(f"{sp.code} ×{len(sp.rooms)}"
+                      for sp in sorted(splits, key=lambda sp: sp.code)
                       if sp.ok and len(sp.rooms) > 1)
     return (f"Told apart as separate rooms of the same kind: <b>{html.escape(which)}</b>. "
             "If two of them are really one room, or one is really two, change "
             "<b>Sala</b> under the photo and re-run — your number always wins.")
 
 
-def _apply_ambiente(g: RoomGroup, slug: str, source: str, note: str = "",
-                    visto: "str | None" = None) -> None:
+def _apply_code(g: RoomGroup, slug: str, source: str, note: str = "",
+                seen: "str | None" = None) -> None:
     """Write one room's decided ambiente onto every scene in it.
 
-    `visto` defaults to the answer itself, which is the case for every source but
+    `seen` defaults to the answer itself, which is the case for every source but
     `manual`: the check saw what it decided. Only an honoured correction passes a
     different one, because there the two genuinely differ.
     """
-    g.ambiente, g.ambiente_source, g.ambiente_note = slug, source, note
+    g.code, g.code_source, g.code_note = slug, source, note
     for cluster in g.clusters:
         for s in cluster:
-            s.ambiente, s.ambiente_source, s.ambiente_note = slug, source, note
-            s.ambiente_visto = slug if visto is None else visto
+            s.code, s.code_source, s.code_note = slug, source, note
+            s.code_seen = slug if seen is None else seen
 
 
 def run_vision(job: Path, groups: "list[RoomGroup]", rules: Rules,
@@ -2714,7 +2714,7 @@ def run_vision(job: Path, groups: "list[RoomGroup]", rules: Rules,
         print(f"            {len(disputed)} photo(s) the picker says are not of the "
               "room they are filed under:")
         for s in disputed[:8]:
-            print(f"              {s.lead.path.name} ({s.ambiente}) — {s.not_this_room}")
+            print(f"              {s.lead.path.name} ({s.code}) — {s.not_this_room}")
 
     write_selection(job, groups, rules, verdicts, model)
     print(f"selection   {rel(job / 'selection.md')}")
@@ -2747,13 +2747,13 @@ def write_catalog(job: Path, groups: "list[RoomGroup]",
             for s in cluster:
                 for f in s.frames:
                     rows.append(rooms.Row(
-                        ambiente=s.ambiente or g.ambiente,
-                        visto=s.ambiente_visto or "",
-                        sala=g.sala_idx,
+                        code=s.code or g.code,
+                        seen=s.code_seen or "",
+                        index=g.room_index,
                         label=s.room or "",
                         filename=f.path.name,
-                        source=s.ambiente_source or "none",
-                        note=s.ambiente_note))
+                        source=s.code_source or "none",
+                        note=s.code_note))
     dest = rooms.write_catalog(job, rows, vocab.fingerprint, verified,
                                datetime.now().strftime("%Y-%m-%d %H:%M"),
                                jobs.delivery_name(job.parent))
