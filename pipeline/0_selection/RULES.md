@@ -1,18 +1,15 @@
 # Selection rules
 
-_Last updated: 2026-07-31_
-
-The one tuning surface for `0 - selection/cull.py`, the way `PROMPT.md` is the one
-tuning surface for the enhance stage. Read fresh on every run, so an edit lands on
-the next run without restarting anything.
+The one tuning surface for `pipeline/0_selection/cull.py`, the way
+`ENHANCE_PROMPT.md` is for the edit. Read fresh on every run, so a change applies
+from the next `./pe select`.
 
 **When the selection makes the same mistake twice, change this file** — not the
-picks. A wrong pick fixed by hand is wrong again on the next property; a rule
-fixed here is fixed for every property after it.
+picks — once the user agrees to the change. A wrong pick fixed by hand is wrong
+again on the next property; a rule fixed here is fixed for every property after it.
 
-Distilled from `Short-Term Rental Photo Culling and Selection Strategy.md`, which
-sits beside this file as the source. That document is 187 lines of argument; this
-is the part a script can act on.
+Distilled from the team's photo-culling strategy document, which is not in this
+repository; this file is the part a script can act on.
 
 ---
 
@@ -40,9 +37,8 @@ photograph, and neither drops a room entirely.
 
 Which rooms get the extra slots.
 
-**Since 2026-07-31 the category arrives from `ROOMS.md`**, which gives every
-canonical room code one of the twelve categories below; this table is then read for
-**category → priority**. So a room's category is now decided by a name that was
+**The category arrives from `ROOMS.md`**, which gives every room code one of the
+twelve categories below; this table is then read for **category → priority**. So a room's category is now decided by a name that was
 checked against the picture, rather than by matching keywords against whatever the
 photographer typed.
 
@@ -99,7 +95,7 @@ heuristic:
 
 ## Geometry thresholds
 
-Measured from pixels by `0 - selection/ingest.py`, not read from EXIF, so these
+Measured from pixels by `pipeline/0_selection/ingest.py`, not read from EXIF, so these
 work on files whose metadata was stripped.
 
     roll warn:           3.0
@@ -244,7 +240,7 @@ Rules for the answer:
 
 ## How this file is read
 
-`0 - selection/cull.py` reads it fresh on every run and takes:
+`pipeline/0_selection/cull.py` reads it fresh on every run and takes:
 
 - the `key: value` lines under **Quota** and **Geometry thresholds** (indented
   four spaces, one per line)
@@ -259,14 +255,19 @@ The *other* vision prompt — the one that decides what a room is called — liv
 `ROOMS.md`, not here. Two files, two questions: this one is about which
 photographs are good, that one is about what they are of.
 
-The two `=====` marker lines must stay exactly as they are. `cull.py` refuses to
-run without them rather than risk sending this documentation to the model as part
-of the prompt — the same guard `enhance.py` puts on `PROMPT.md`.
+Its patterns run over the whole file, these notes included: an indented
+`key: value` line or a table row whose first cell is a number or starts with `T`
+and a digit is read as a rule wherever it stands, so add none in prose.
+
+The two `=====` marker lines must stay exactly as they are, each at the start of
+its own line. `cull.py` refuses to run without them rather than risk sending this
+documentation to the model as part of the prompt — the same guard `enhance.py`
+puts on `ENHANCE_PROMPT.md`. After an edit, `./pe selftest` reads this file
+through the same loader.
 
 ## What depends on this file
 
-See the `0 - selection/` section of `_dependencies.md` at the project root.
-Changing the quota changes how many photos every future gallery holds; changing
-the vision prompt changes which ones. Neither is retroactive — a delivery already
-sitting in `0 - selection/` keeps its `selection.md` until you re-run `cull.py`
-on it.
+See `pipeline/DEPENDENCIES.md` → "The selection stage". Changing the quota
+changes how many photos every future gallery holds; changing the vision prompt
+changes which ones. Neither is retroactive: a job keeps its `selection.md` until
+`./pe select` runs on it again.

@@ -34,33 +34,33 @@ People, hands and vehicles: every person, hand, arm and sleeve already in the so
 
 ===== END OF PROMPT — everything below is NOT sent to the model =====
 
-## This file governs phase 1 only
+## This file governs the edit only
 
-Every photo of a job, same text, no exceptions. **Phase 3 does not read it.**
-When you send a photo back at the gate with a comment, `retouch.py` runs it
-again with your sentence alone — the whole point of that phase is to override
-rules written here, one photo at a time. So a rule added here is a rule for
-every future photo, and a gate comment is a rule for exactly one.
+Every photo of every job is sent this text, unchanged. **The retouch does not read
+it:** `retouch.py` sends the person's own sentence after the frame in
+`RETOUCH_PROMPT.md`, because that sentence exists to override rules written here.
+A rule added here applies to every future photo; a retouch sentence to one photo.
+How to change this file: `PROMPT_GUIDE.md`, beside it.
 
 ## fal.ai request settings
 
-What `enhance.py` sends alongside the text above, on every run. These are read
-from the constants at the top of `../../_config/fal.py`, not from this file —
-this list is here so you can check them in the same place you edit the prompt.
-Change the constant in `fal.py` if one of these needs to change; it is shared
-with phase 3, so a change lands on both.
+What `enhance.py` sends with the text above, on every run. The values come from
+the constants at the top of `pipeline/shared/fal.py`, not from this file; they
+are listed here to check while you edit the prompt. Change a constant there, and
+only when the user asks: the retouch uses the same constants.
 
-| Setting          | Value                                                              | Constant             |
-| ---------------- | ------------------------------------------------------------------ | -------------------- |
-| Model            | `openai/gpt-image-2/edit`                                        | `DEFAULT_MODEL`    |
-| Quality          | `medium`                                                         | `QUALITY`          |
-| Image size       | matched to the source's exact aspect ratio                         | `TARGET_LONG_EDGE` |
+| Setting          | Value                                                              | Constant           |
+| ---------------- | ------------------------------------------------------------------ | ------------------ |
+| Model            | `openai/gpt-image-2/edit`                                          | `DEFAULT_MODEL`    |
+| Quality          | `medium`                                                           | `QUALITY`          |
+| Image size       | matched to the source's exact aspect ratio, about 2048 px long     | `TARGET_LONG_EDGE` |
 | Upload long edge | source downscaled to 2048px before upload (speed, no quality loss) | `UPLOAD_LONG_EDGE` |
-| Output format    | `jpeg`                                                           | —                   |
-| Number of images | `1`                                                              | `NUM_IMAGES`       |
-| fal.ai API key   | `FAL_KEY` in `.env` (never in this file, never in the prompt)  | —                   |
+| Output format    | `jpeg`                                                             | —                  |
+| Number of images | `1`                                                                | `NUM_IMAGES`       |
+| fal.ai API key   | `FAL_KEY` in `_config/.env` (never in this file, never in the prompt) | —               |
 
-**The marker line above is load-bearing.** `enhance.py` splits on
-`===== END OF PROMPT` and sends only what precedes it. If you edit this file,
-leave that line in place — the script fails loudly rather than sending this
-table to the model as prompt text.
+**The marker line above is load-bearing.** `enhance.py` sends only the text
+above the line that begins `===== END OF PROMPT`. Leave that line exactly as it
+is: without it the script refuses to run rather than send these notes to the
+model. After every edit run the free audit,
+`./_config/.venv/bin/python pipeline/1_edit/enhance.py --check`, and report what it prints.

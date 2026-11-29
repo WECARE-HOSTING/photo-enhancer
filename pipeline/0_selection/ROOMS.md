@@ -1,18 +1,18 @@
 # Rooms
 
-_Last updated: 2026-08-02_
-
 The canonical vocabulary for room names. Every photo that leaves
 `0_selection/` is named after one of the slugs in the table below —
 `BEDROOM_02_0001.jpg` — and keeps that name through `1_edit/`,
 `2_watermark/` and `3_delivery/`. Nothing renames it again.
 
-Read fresh on every run of `0 - selection/cull.py`, the way `RULES.md` is, so an
-edit here lands on the next run.
+Read fresh on every run of `pipeline/0_selection/cull.py`, the way `RULES.md` is,
+so a change applies from the next `./pe select`.
 
-**When a photographer's word maps to the wrong room twice, add it to the
-Synonyms column** — not to the catalogue of a single shoot. A synonym fixed here
-is fixed for every property after it.
+**When the user reports that a photographer's word maps to the wrong room, or to
+none, add it to that room's Synonyms** — not to one job's `rooms.md`. A synonym
+added here holds for every property after it. Test it, free:
+`./_config/.venv/bin/python pipeline/0_selection/rooms.py "<the word>"` must print
+the room you meant.
 
 ---
 
@@ -64,11 +64,10 @@ the penthouse (`LIVING`), not a roof terrace.
 | DETAIL | default | detalhe, decoração, decoracao, objeto, acabamento, detail |
 | UNIDENTIFIED | default | *(nothing matched, and no model confirmed one)* |
 
-`SUITE` before `BEDROOM` is deliberate and it is the one pair the keyword rule
-cannot separate on its own: every suite is also a bedroom, so the qualifier —
-`master`, `principal`, `1` — is what distinguishes them, and it sits *after* the
-noun. When the label is bare `Suíte 2` the position rule lands on `BEDROOM`, which
-is right: only the master gets `SUITE`.
+Row order does not affect matching. `SUITE` and `BEDROOM` both match a label that
+starts `Suíte`; at the same position the longer keyword wins, so `Suíte 1` and
+`Suíte master` are `SUITE` and a bare `Suíte 2` is `BEDROOM` — only the master
+suite gets `SUITE`.
 
 `porta` under `HALL` is safe next to `LOBBY` only because ties on position are
 broken by the longer keyword: both match `Portaria` at position 0, and `portaria`
@@ -104,9 +103,8 @@ this table exists to stop.
 Portuguese a WC *is* a bathroom, and a photographer who names a folder `WC 2`
 means one. The two readings genuinely collide, and the collision is resolved by
 shape, not by deleting one of them: `WC` followed by a hyphen and digits is a
-property reference, `wc` anywhere else is a bathroom. Measured on 2026-07-31:
-a 48-photo house arrived as one `BATHROOM` because its folder was
-`WC-00660 - Casa MAD Alter`.
+property reference, `wc` anywhere else is a bathroom. Without this table a whole
+house in the folder `WC-00660 - Casa MAD Alter` was filed as one `BATHROOM`.
 
 Add a row here when a new client's reference format contains a room word. A code
 that contains none — `AP-1204`, `IMOVEL_88` — needs no row, because nothing in the
@@ -285,8 +283,11 @@ markdown fence:
 
 `pipeline/0_selection/rooms.py` reads it fresh on every run and takes:
 
-- the **vocabulary** table, as room code → category + synonyms
-- the **property codes** table, as prefixes stripped before any keyword is matched
+- the **vocabulary** table, as room code → category + synonyms: every table row
+  of three cells whose first cell is an uppercase code, anywhere in this file —
+  these notes included, so add no such row in prose
+- the **property codes** table, as prefixes stripped before any keyword is matched:
+  every two-cell row whose first cell is a code such as `` `WC-N` ``
 - **three prompt blocks**, verbatim, each the system prompt for a different
   question `vision.py` asks
 
@@ -298,16 +299,17 @@ markdown fence:
 
 Each block runs from its own marker line to the next marker line, and the last
 one ends at `===== END OF ROOMS`. All four `=====` lines must stay exactly as
-they are: `rooms.py` refuses to run without any of them, rather than risk
-sending this documentation to the model as part of a prompt — the same guard
-`cull.py` puts on `RULES.md` and `enhance.py` puts on `PROMPT.md`.
+they are, in this order, each at the start of its own line: `rooms.py` refuses
+to run without any of them, rather than risk sending this documentation to the
+model as part of a prompt — the same guard `cull.py` puts on `RULES.md` and
+`enhance.py` puts on `ENHANCE_PROMPT.md`. After an edit,
+`./_config/.venv/bin/python pipeline/0_selection/rooms.py` must list the
+vocabulary without an error.
 
-**The three are separate because the premises differ, and a shared prompt lied to
-two of them.** CONFIRM opens with "photographs of ONE room" and "agree unless you
-can see that they are wrong" — both right for a labelled room, both false when
-there is no label. Sharing it is what let a photograph of a bed be named
-`KITCHEN`: the model was simultaneously told the set was one room and told not to
-force the set to agree. Editing one block now cannot disturb the other two.
+**The three are separate because their premises differ.** CONFIRM says the
+photographs show one room and asks the model to agree unless it sees otherwise —
+right for a labelled room, false when there is no label, where it once had a
+photograph of a bed named `KITCHEN`.
 
 The list of valid names is **not** written into the prompt above. It is built
 from the table and supplied with each call, so adding a row here is all it takes
@@ -315,9 +317,8 @@ for the model to be allowed to return it.
 
 ## What depends on this file
 
-See the `0 - selection/` section of `_dependencies.md` at the project root.
+See `pipeline/DEPENDENCIES.md` → "The selection stage".
 
-Renaming a slug here changes the filename of every photo delivered after the
-change, and it is not retroactive: a job already in `1 - edit/` or
-`3 - completed/` keeps the names it was given. Adding a synonym or fixing a
-categoria is safe at any time.
+Renaming a room code here changes the file name of every photo developed after
+the change, and it is not retroactive: a job already developed keeps the names it
+was given. Adding a synonym or fixing a category is safe at any time.
