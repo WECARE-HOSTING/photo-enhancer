@@ -6,15 +6,16 @@ client, and it asks one question the other two pages cannot: **is the mark
 legible where it landed?**
 
 That question does not survive a thumbnail. The mark is 166×205 px on a 2048 px
-photo — under 1% of the frame — so the primary view here is a **1:1 crop of the
-top-left corner**, at native resolution.
+photo — under 1% of the frame — so the primary view here is the **top-left corner
+at true pixels**: one image pixel is one screen pixel, the whole photograph beside
+it for context.
 
-The crop is CSS, not a file: `object-fit:none` with `object-position:0 0` inside
-a fixed box shows the image's own top-left pixels at exactly 1:1, with no
-resampling at any point. Writing 60 crop files per job would have cost 3.6 MB in
-every archive forever — and, worse, a `<stem>_crop.jpg` carries no result marker,
-so `photos_in()` would have read each one as a source photograph and sent it to
-the paid API.
+The corner is a window, not a file: the photograph itself, unscaled, inside a box
+the size of the mark plus a margin's worth of wall on each side (`CROP_PAD`), so
+nothing is resampled at any point. Writing 60 crop files per job would have cost
+3.6 MB in every archive forever — and, worse, a `<stem>_crop.jpg` carries no
+result marker, so `photos_in()` would have read each one as a source photograph
+and sent it to the paid API.
 
 Each photo also carries the measurement that produced its ink — background
 luminance, contrast against each colourway, whether the glow fired and why — so
@@ -25,12 +26,14 @@ to decide anything.
     tick a photo             ->  it is marked again (free, no API)
     auto / dark / light      ->  forces the ink on that photo
     the copy button          ->  paste into gate.txt, then ./pe mark <job> --rework
+
+The page is drawn by the shared `ui.js` from the payload built here; see
+`gate.frame()`.
 """
 
 from __future__ import annotations
 
 import sys
-from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "shared"))
@@ -45,9 +48,10 @@ sys.path.insert(0, str(paths.SELECTION_CODE_DIR))
 import rooms  # noqa: E402  — the single owner of NAME_RE
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import mark  # noqa: E402  — the owner of the ink names the radios write
+import mark  # noqa: E402  — the owner of the ink names the ink buttons write
 
 NAME = gate.PAGE
+STAGE = "watermark"
 
 # How much of the photo around the mark the 1:1 crop shows, as a multiple of the
 # margin. 2 gives roughly a mark's-worth of wall on each side — enough to judge
@@ -68,207 +72,81 @@ def sort_key(stem: str) -> tuple:
     return (0, *got) if got else (1, stem, 0, 0)
 
 
-def write(job: Path, folder: Path, trios: "list[tuple[Path, Path, dict]]",
-          wall: str, missing: "list[str]", marks: "list | None" = None) -> Path:
-    """`trios` is (edit, final, facts) for every photo that has a mark. The page
-    goes into the watermark folder, beside the finals it shows."""
-    rows: "list[str]" = []
-    open_room = open_code = None
+# How the page names each server action, and the part each plays on it.
+PAGE_ACTIONS = {
+    "save_gate": {"role": "save", "doing": "Saving marks", "done": "Marks saved"},
+    "rework": {"role": "rework", "label": "Re-mark {n} {photo|photos}",
+               "idle": "Re-mark marked photos",
+               "doing": "Re-marking {n} {photo|photos}", "done": "Re-marked",
+               "count": True},
+    "rebrand": {"role": "rebrand", "doing": "Re-marking all", "done": "All re-marked"},
+    "approve": {"role": "forward", "doing": "Approving and archiving",
+                "done": "Approved and archived"},
+}
 
+
+def write(job: Path, folder: Path, trios: "list[tuple[Path, Path, dict]]",
+          wall: str, missing: "list[str]", marks: "list | None" = None,
+          actions: "dict | None" = None) -> Path:
+    """`trios` is (edit, final, facts) for every photo that has a mark. The page
+    goes into the watermark folder, beside the finals it shows. `missing` are the
+    stems with no mark yet, named in a warning; `marks` pre-fill the page from
+    `gate.txt`; `actions` are the server's buttons (`batch.gate_actions`)."""
+    items, rooms_seen = [], {}
     for edit, final, f in sorted(trios, key=lambda t: sort_key(t[0].stem)):
         stem = f["stem"]
         code, room = parts(stem)
-        if room != open_room:
-            if open_room is not None:
-                rows.append("</section>")
-            n = sum(1 for e, _, _ in trios if parts(e.stem)[1] == room)
-            anchor = f' id="{gate.esc(code)}"' if code != open_code else ""
-            open_code, open_room = code, room
-            rows.append(
-                f'<section{anchor}><h2>{gate.esc(room)}'
-                f'<small>{n} foto{"s" if n != 1 else ""} · '
-                f'<b class="rej" data-for="{gate.esc(room)}">0</b> refazer</small>'
-                f'</h2>')
-
+        if room not in rooms_seen:
+            rooms_seen[room] = {"id": room, "kind": code, "photos": 0}
+        rooms_seen[room]["photos"] += 1
         mx, my, lw, lh = f["box"]
-        cw, ch = lw + mx * CROP_PAD, lh + my * CROP_PAD
-        badge = (f'{f["ink"]} · {f["contrast"]:.2f}:1'
-                 + (f' · glow ({f["reason"]})' if f["glow"] else ""))
-        detail = (f'fundo L {f["L"]:.3f} · desvio {f["std"]:.3f} · '
-                  f'preta {f["c_dark"]:.2f}:1 · branca {f["c_light"]:.2f}:1')
-        k = gate.esc(stem)
+        w, h = f["size"]
+        items.append({
+            "name": stem, "room": room, "file": final.name, "src": final.name,
+            "w": w, "h": h,
+            "ink": f["ink"], "inkWhy": f["why"], "contrast": round(f["contrast"], 2),
+            "glow": bool(f["glow"]), "glowWhy": f["reason"],
+            "lum": round(f["L"], 3), "spread": round(f["std"], 3),
+            "cDark": round(f["c_dark"], 2), "cLight": round(f["c_light"], 2),
+            "box": [mx, my, lw, lh],
+            # The window onto the corner: the mark plus `CROP_PAD` margins of
+            # wall around it, at true pixels.
+            "crop": [lw + mx * CROP_PAD, lh + my * CROP_PAD],
+        })
 
-        radios = "".join(
-            f'<label class="opt"><input type="radio" data-opt data-key="{k}" '
-            f'name="v_{k}" value="{v}"{" checked" if v == "" else ""}>'
-            f'<span>{lbl}</span></label>'
-            for v, lbl in (("", "auto"), (f"ink={mark.DARK}", "preta"),
-                           (f"ink={mark.LIGHT}", "branca"), ("glow=on", "+glow")))
-
-        rows.append(
-            f'<div class="pair" data-item id="{k}">'
-            f'<label class="tick"><input type="checkbox" data-key="{k}" '
-            f'data-group="{gate.esc(room)}"><span>refazer</span></label>'
-            f'<code>{k}</code><span class="badge">{gate.esc(badge)}</span>'
-            f'<div class="two">'
-            f'<figure class="crop" style="width:{cw}px;height:{ch}px">'
-            f'<img class="zoomable" src="{gate.esc(final.name)}" alt="" '
-            f'style="object-position:0 0">'
-            f'<figcaption>1:1 · o canto de verdade</figcaption></figure>'
-            f'<figure class="whole"><img class="zoomable" '
-            f'src="{gate.esc(final.name)}" loading="lazy" alt="">'
-            f'<figcaption>a foto inteira</figcaption></figure>'
-            f'</div>'
-            f'<p class="detail">{gate.esc(detail)}</p>'
-            f'<div class="opts">{radios}</div>'
-            f'<textarea class="note" rows="1" data-key="{k}" '
-            f'placeholder="o que houve com a marca nesta foto"></textarea>'
-            f'</div>')
-    if open_room is not None:
-        rows.append("</section>")
-
-    nav = " · ".join(
-        f'<a href="#{gate.esc(a)}">{gate.esc(a)}</a>'
-        for a in sorted({parts(e.stem)[0] for e, _, _ in trios}))
-
-    warn = ""
-    if missing:
-        warn = (f'<p class="warn"><b>{len(missing)} foto(s) sem marca</b> e fora '
-                "desta página: " + gate.esc(", ".join(missing[:8]))
-                + (" …" if len(missing) > 8 else "")
-                + f". Rode <code>{gate.esc(paths.cmd('mark', jobs.number(job)))}</code> "
-                  "de novo — é grátis.</p>")
-
-    glows = sum(1 for _, _, f in trios if f["glow"])
-    light = sum(1 for _, _, f in trios if f["ink"] == mark.LIGHT)
-    approve = paths.cmd("approve", jobs.number(job))
-    # One string, two users: the band this page shows under `file://`, and
-    # `Open.command` beside it, which is that band's one-click version. See
-    # `gate.serve_note`.
-    reopen = paths.cmd("open", jobs.number(job))
-    gate.write_launcher(folder, reopen)
-
-    dest = folder / NAME
-    page = TEMPLATE.format(
-        css=gate.BASE_CSS + OWN_CSS + gate.SERVE_CSS,
-        js=gate.BASE_JS + gate.SERVE_JS,
-        srv_bar=gate.SERVE_BAR,
-        body="\n".join(rows),
-        job=gate.esc(job.name),
-        n=len(trios),
-        dark=len(trios) - light,
-        light=light,
-        glows=glows,
-        wall=gate.esc(wall),
-        stamp=datetime.now().strftime("%Y-%m-%d %H:%M"),
-        nav=nav,
-        srv_note=gate.serve_note(reopen),
-        warn=warn,
-        zoom=gate.zoom_div(),
-        gate_file=gate.NAME,
-        js_header=gate.js(gate.header_line(NAME, job.name)),
-        js_gate=gate.js(gate.NAME),
-        js_approvable="false" if missing else "true",
-        js_approve=gate.js(approve + "\n"),
-        js_prefill=gate.js([
-            {"key": m.key, "back": m.back, "comment": m.comment, "opts": m.opts}
-            for m in (marks or [])]),
-    )
-    # Through a temporary: a browser may be asking for this page while the run
-    # that rewrites it is still going.
-    scratch = dest.with_suffix(".html.new")
-    scratch.write_text(page, encoding="utf-8")
-    scratch.replace(dest)
-    return dest
+    n = jobs.number(job)
+    ink, glow = gate.OPTIONS
+    payload = gate.frame(
+        STAGE, folder, short=jobs.short(job), number=n,
+        delivery=jobs.delivery_name(job), job_folder=job.name,
+        files={"gate": gate.NAME},
+        commands={"open": paths.cmd("open", n), "approve": paths.cmd("approve", n),
+                  "retry": paths.cmd("mark", n), "rework": paths.cmd("mark", n, "--rework")},
+        # The tokens the ink buttons write, in the stage's own words: the inks are
+        # `mark.py`'s, the option names `gate.parse`'s.
+        tokens={"inkDark": f"{ink}={mark.DARK}", "inkLight": f"{ink}={mark.LIGHT}",
+                "glowOn": f"{glow}=on"},
+        actions=gate.buttons(actions or {}, PAGE_ACTIONS))
+    payload.update({
+        "run": {"wall": wall},
+        "inks": {"dark": mark.DARK, "light": mark.LIGHT},
+        "gateHeader": gate.header_line(NAME, job.name),
+        "rooms": list(rooms_seen.values()),
+        "items": items,
+        "missing": list(missing),
+        "prefill": prefill(marks),
+    })
+    return gate.write_page(folder, payload)
 
 
-OWN_CSS = """
-.pair { margin:0 0 1.6rem; border:2px solid transparent; border-radius:10px;
-  padding:.5rem .55rem .55rem; transition:border-color .12s }
-.pair.out { border-color:var(--rej);
-  background:color-mix(in srgb, var(--rej) 7%, transparent) }
-.pair > code { font-size:11.5px; color:var(--dim); margin-left:.6rem }
-.badge { font-size:11px; margin-left:.5rem; padding:.1rem .45rem; border-radius:4px;
-  background:var(--note); color:var(--dim); font-family:ui-monospace, Menlo, monospace }
-.detail { margin:.4rem 0 0; font-size:11px; color:var(--dim);
-  font-family:ui-monospace, Menlo, monospace }
-.two { display:grid; grid-template-columns:auto 1fr; gap:.6rem; margin-top:.45rem;
-  align-items:start }
-@media (max-width: 900px) { .two { grid-template-columns:1fr } }
-figure { margin:0; position:relative }
-/* The 1:1 crop. object-fit:none means no scaling at all — the box is a window
-   onto the file's own pixels, which is the only way to judge a 295x56 mark. */
-figure.crop { overflow:hidden; border-radius:7px; background:var(--line);
-  max-width:100%; flex:0 0 auto }
-figure.crop img { width:100%; height:100%; object-fit:none; display:block;
-  cursor:zoom-in }
-figure.whole img { width:100%; display:block; border-radius:7px;
-  background:var(--line); cursor:zoom-in }
-figcaption { position:absolute; bottom:.4rem; left:.5rem; padding:.1rem .42rem;
-  border-radius:4px; font-size:10.5px; font-weight:700; letter-spacing:.04em;
-  text-transform:uppercase; color:var(--dim);
-  background:color-mix(in srgb, var(--bg) 82%, transparent); backdrop-filter:blur(6px) }
-.opts { display:flex; gap:.1rem; margin-top:.45rem; flex-wrap:wrap }
-.opt { display:inline-flex; align-items:center; gap:.25rem; font-size:11px;
-  color:var(--dim); cursor:pointer; padding:.15rem .5rem; border-radius:99px;
-  border:1px solid var(--line) }
-.opt input { margin:0; accent-color:var(--ok); width:13px; height:13px }
-.opt:has(input:checked) { color:var(--fg); border-color:var(--dim);
-  background:var(--note) }
-"""
-
-TEMPLATE = """<title>{job} — marca</title>
-<style>{css}</style>
-
-<h1>{job} — marca d'água</h1>
-<p class="sub">{n} foto(s) · {dark} preta(s) · {light} branca(s) · {glows} com glow ·
-{wall} · {stamp}<br>
-O recorte da esquerda é <b>1:1, pixels reais</b> — é ali que se vê se a marca
-some. Marque a foto para refazê-la e, se quiser, force a tinta. Remarcar é
-grátis: não há chamada de API neste estágio.<br>
-{nav}</p>
-{srv_note}
-{warn}
-
-{body}
-
-{zoom}
-
-<div id="bar">
-  <span id="n">0</span><span>para refazer, de {n}</span>
-  <button class="bad" onclick="copyMarks()">Copiar marcações</button>
-  <button onclick="setAll(false)">Limpar</button>
-  <button class="go" id="ok" onclick="copyApprove()">Aprovar e arquivar</button>
-  {srv_bar}
-  <span id="hint">Cole em <code>{gate_file}</code>, ao lado deste arquivo</span>
-</div>
-
-<script>
-const GATE_HEADER = {js_header};
-const GATE_FILE = {js_gate};
-const APPROVABLE = {js_approvable};
-const PREFILL = {js_prefill};
-function copyApprove() {{
-  copy({js_approve}, 'Comando copiado — cole no terminal para arquivar o trabalho');
-}}
-
-// What the server writes. `payload()` is the same function "Copiar marcações"
-// calls, tinta radios and all, so the two routes cannot drift.
-const GATE_TEXT = {{ '{gate_file}': payload }};
-
-function srvSummary(name) {{
-  const esc = s => String(s).replace(/[&<>]/g,
-    c => ({{ '&':'&amp;', '<':'&lt;', '>':'&gt;' }}[c]));
-  const back = boxes().filter(b => b.checked).map(b => {{
-    const t = noteOf(b.dataset.key), o = optOf(b.dataset.key);
-    const n = [t ? t.value.replace(/\\s+/g, ' ').trim() : '', o].filter(Boolean);
-    return {{ k: b.dataset.key, n: n.join(' ') }};
-  }});
-  if (!back.length) return '';
-  return '<p>' + back.length + ' foto(s) ganham a marca de novo:</p><ol>' +
-    back.map(x => '<li><code>' + esc(x.k) + '</code>' +
-      (x.n ? ' <q>' + esc(x.n) + '</q>' : '')).join('') + '</ol>';
-}}
-{js}
-</script>
-"""
+def prefill(marks: "list | None") -> "list[dict]":
+    """`gate.txt`'s marks as the page restores them, the forced ink as the whole
+    token the page writes back (`ink=light`, not `light`) — restored from the bare
+    value it matched nothing, and a forced ink silently reverted to auto on the
+    next copy."""
+    out = []
+    for m in marks or []:
+        key = next((o for o in gate.OPTIONS if m.opts.get(o)), None)
+        out.append({"name": m.key, "redo": m.back, "text": m.comment,
+                    "opt": f"{key}={m.opts[key]}" if key else ""})
+    return out

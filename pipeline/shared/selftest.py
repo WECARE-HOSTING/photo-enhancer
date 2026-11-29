@@ -166,7 +166,6 @@ import time  # noqa: E402
 import unicodedata  # noqa: E402
 import zlib  # noqa: E402
 from collections import defaultdict  # noqa: E402
-from html.parser import HTMLParser  # noqa: E402
 from pathlib import Path, PurePosixPath  # noqa: E402
 
 from PIL import Image, ImageDraw  # noqa: E402
@@ -325,81 +324,49 @@ def delivery(inbox: Path) -> "list[dict]":
 # JavaScript is what composes it. These read the page that was just written,
 # the way that JavaScript reads it, and compose the same bytes.
 
-class Sheet(HTMLParser):
-    """The contact sheet's `review.html`: tiles, room headings, notes, payload."""
+def payload_of(path: Path) -> "tuple[str, dict]":
+    """A review page's text, and the payload `ui.js` draws it from — the one
+    JSON element the generator writes into it."""
+    text = path.read_text(encoding="utf-8")
+    m = re.search(r'<script type="application/json" id="pe-payload">(.*?)</script>', text, re.S)
+    return text, (json.loads(m.group(1)) if m else {})
+
+
+class Sheet:
+    """The contact sheet's `review.html`, read the way `ui.js` reads its payload:
+    the photographs in page order, each with the name `picksText()` writes for it,
+    its room and its tick; the room headings; the notes under the photographs."""
 
     def __init__(self, path: Path):
-        super().__init__(convert_charrefs=True)
-        self.html = path.read_text(encoding="utf-8")
-        self.boxes: "list[dict]" = []
-        self.selects: "list[dict]" = []
-        self.rooms: "list[str]" = []
-        self.notes: "dict[str, str]" = {}
-        self.payload: dict = {}
-        self._best, self._grab, self._buf = False, None, []
-        self.feed(self.html)
-        self.close()
-
-    def handle_starttag(self, tag, attrs):
-        a = dict(attrs)
-        cls = (a.get("class") or "").split()
-        if tag == "div" and "tile" in cls:
-            self._best = "best" in cls
-        elif tag == "input" and a.get("type") == "checkbox" and "data-pick" in a:
-            self.boxes.append({"pick": a["data-pick"], "room": a.get("data-room", ""),
-                               "checked": "checked" in a, "best": self._best})
-        elif tag == "select" and "rm" in cls:
-            self.selects.append({"room": a.get("data-room", ""),
-                                 "files": a.get("data-files", "")})
-        elif tag == "h2" and "data-room" in a:
-            self.rooms.append(a["data-room"])
-        elif tag == "textarea" and "data-note" in a:
-            self._grab, self._buf = ("note", a["data-note"]), []
-        elif tag == "script" and a.get("id") == "payload":
-            self._grab, self._buf = ("payload", ""), []
-
-    def handle_data(self, data):
-        if self._grab:
-            self._buf.append(data)
-
-    def handle_endtag(self, tag):
-        if self._grab and tag in ("textarea", "script"):
-            kind, key = self._grab
-            if kind == "note":
-                self.notes[key] = "".join(self._buf)
-            else:
-                self.payload = json.loads("".join(self._buf))
-            self._grab = None
+        self.html, self.payload = payload_of(path)
+        items = self.payload.get("items", [])
+        join = self.payload.get("tokens", {}).get("bracketJoin", "+")
+        names = [join.join(it.get("bracket") or [it["file"]]) for it in items]
+        self.boxes = [{"pick": name, "room": it["room"], "checked": bool(it["picked"]),
+                       "best": bool(it["best"])} for name, it in zip(names, items)]
+        self.selects = [{"room": it["room"], "files": name} for name, it in zip(names, items)]
+        self.rooms = [r["id"] for r in self.payload.get("rooms", [])]
+        self.notes = {name: it.get("note") or "" for name, it in zip(names, items)}
 
     def ticked(self) -> "set[str]":
         return {b["pick"] for b in self.boxes if b["checked"]}
 
 
-class GatePage(HTMLParser):
-    """The edit and watermark `review.html`: the checkboxes in page order —
-    what `boxes()` in `gate.BASE_JS` walks — the ink radios, GATE_HEADER, and the
-    two words of the grammar the page was handed."""
+class GatePage:
+    """The edit and watermark `review.html`, read from its payload: the photographs
+    in page order — what `markLines()` in `ui.js` walks — the ink tokens it
+    offers, the header, and the two words of the grammar it was handed."""
 
     def __init__(self, path: Path):
-        super().__init__(convert_charrefs=True)
-        self.html = path.read_text(encoding="utf-8")
-        self.keys: "list[str]" = []
-        self.radios: "dict[str, list[str]]" = {}
-        self.feed(self.html)
-        self.close()
-        m = re.search(r"^const GATE_HEADER = (.+);$", self.html, re.M)
-        self.header = json.loads(m.group(1)) if m else None
-        m = re.search(r'^const GATE_REDO = ("[^"]*"), GATE_NOTE = ("[^"]*");$', self.html, re.M)
-        self.redo, self.note = (json.loads(m.group(1)), json.loads(m.group(2))) if m \
-            else (None, None)
+        self.html, self.payload = payload_of(path)
+        tok = self.payload.get("tokens", {})
+        self.keys = [it["name"] for it in self.payload.get("items", [])]
+        self.inks = [tok[k] for k in ("inkDark", "inkLight", "glowOn") if k in tok]
+        self.header = self.payload.get("gateHeader")
+        self.redo, self.note = tok.get("redo"), tok.get("note")
 
-    def handle_starttag(self, tag, attrs):
-        a = dict(attrs)
-        if tag == "input" and "data-key" in a:
-            if a.get("type") == "checkbox":
-                self.keys.append(a["data-key"])
-            elif a.get("type") == "radio" and "data-opt" in a:
-                self.radios.setdefault(a["data-key"], []).append(a.get("value") or "")
+    def item(self, name: str) -> dict:
+        return next((it for it in self.payload.get("items", []) if it["name"] == name), {})
 
 
 PICKS_HEADER = ('# picks.txt — one scene per line, in gallery order.\n'
@@ -433,17 +400,18 @@ def catalog_text(pay: dict, want: "dict[str, str]") -> "tuple[str, int]":
     photograph now under a different room rewritten in place — by the shape the
     page was handed with it: the column count, the cells' positions, the source
     it writes and the room pattern."""
-    col, changed, out = pay["col"], 0, []
+    tok = pay["tokens"]
+    col, changed, out = tok["col"], 0, []
     for line in pay["catalog"].split("\n"):
         if not (line.startswith("|") and line.endswith("|")):
             out.append(line)
             continue
         cells = line[1:-1].split("|")
-        if len(cells) != pay["columns"] or all(re.fullmatch(r"[-: ]*", c) for c in cells):
+        if len(cells) != tok["columns"] or all(re.fullmatch(r"[-: ]*", c) for c in cells):
             out.append(line)
             continue
         to = want.get(re.sub(r"^`|`$", "", cells[col["file"]].strip()))
-        m = re.search(pay["room_re"], to or "")
+        m = re.search(tok["roomRe"], to or "")
         if not to or not m or (cells[col["room"]].strip() == m.group(1)
                                and cells[col["index"]].strip() == m.group(2)):
             out.append(line)
@@ -453,17 +421,17 @@ def catalog_text(pay: dict, want: "dict[str, str]") -> "tuple[str, int]":
             cells[i] = " " + v.ljust(max(len(cells[i]) - 2, len(v))) + " "
         put(col["room"], m.group(1))
         put(col["index"], m.group(2))
-        put(col["source"], pay["manual"])
+        put(col["source"], tok["manual"])
         changed += 1
         out.append("|" + "|".join(cells) + "|")
     return "\n".join(out), changed
 
 
 def gate_text(page: GatePage, marks: "dict[str, tuple[bool, str, str]]") -> str:
-    """`payload()` in `gate.BASE_JS`: GATE_HEADER, then one line per photograph,
+    """`gateText()` in `ui.js`: the header, then one line per photograph,
     in page order, that is ticked or has something written under it — `redo` or
     `note`, in the words the page was handed.
-    `marks` is key -> (ticked, what is in the box, the radio's value)."""
+    `marks` is key -> (ticked, what is in the box, the ink token chosen)."""
     unknown = set(marks) - set(page.keys)
     if unknown:
         raise Fail(f"the page has no photo {sorted(unknown)} to mark")
@@ -961,7 +929,7 @@ def step_select_free(t: Test) -> None:
         i = next(i for i, g in enumerate(groups) if name in g)
         if to.startswith("new:"):
             to = next_free(to[4:], sheet.rooms + [r for r in rooms if r not in sheet.rooms],
-                           sheet.payload["room_re"])
+                           sheet.payload["tokens"]["roomRe"])
         rooms[i] = to
         return to
 
@@ -1014,9 +982,9 @@ def step_picks(t: Test) -> None:
     sheet = Sheet(t.sel / "review.html")
     chosen = set(PICKS) | {t.state["second"]}
     check(chosen <= {b["pick"] for b in sheet.boxes}, "a pick is not on the sheet")
-    for line in PICKS_HEADER.splitlines():
-        check(line in sheet.html, f"the sheet no longer writes the header line {line!r}")
-    check("b.dataset.pick + '   # ' + note" in sheet.html,
+    check(sheet.payload.get("picksHeader") == PICKS_HEADER,
+          f"the sheet writes the header {sheet.payload.get('picksHeader')!r}")
+    check("note ? name + '   # ' + note : name" in sheet.html,
           "the sheet no longer writes a note as `name   # note`")
     text = picks_text(sheet, chosen, {PICKS[0]: PICK_NOTE})
     path = t.sel / "picks.txt"
@@ -1225,7 +1193,8 @@ def step_rework(t: Test) -> None:
     check(not live_lines(gate), "gate.txt was not reset after the retouch")
     check("- Phase: 3 — retouch" in (t.job / "job.md").read_text(encoding="utf-8"),
           "job.md has no phase-3 run block")
-    check(f'data-c="{target}_edit_r1.jpg"' in (t.edit / "review.html").read_text(encoding="utf-8"),
+    third = GatePage(t.edit / "review.html").item(target).get("c") or {}
+    check(third.get("src") == f"{target}_edit_r1.jpg",
           "the page does not show the replaced edit as a third pane")
     check(next_line(p) == f"./pe approve {N}", f"after the retouch, next is {next_line(p)!r}")
 
@@ -1281,7 +1250,7 @@ def step_mark(t: Test) -> None:
     auto = inks[target]
     force = "light" if auto == "dark" else "dark"
     page = GatePage(t.wm / "review.html")
-    check(f"ink={force}" in page.radios.get(target, []), "the page offers no such ink")
+    check(target in page.keys and f"ink={force}" in page.inks, "the page offers no such ink")
     write_like_server(t.wm / "gate.txt",
                       gate_text(page, {target: (True, INK_NOTE, f"ink={force}")}))
     before = mtimes(t.wm, "*_final.jpg")

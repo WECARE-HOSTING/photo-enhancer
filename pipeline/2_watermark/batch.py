@@ -183,7 +183,8 @@ def write_review(job: Path, edits: Path, marks_dir: Path, wall: str,
         else:
             missing.append(p.stem)
     marks, _ = resolve(edits, marks_dir)
-    dest = review.write(job, marks_dir, trios, wall, missing, marks)
+    dest = review.write(job, marks_dir, trios, wall, missing, marks,
+                        actions=gate_actions(job))
     gate.ensure_stub(marks_dir, review.NAME, job.name)
     print(f"\npage        {paths.rel(dest)}")
     print(f'  open      "{dest}"')
@@ -199,22 +200,23 @@ def gate_actions(job: Path) -> "dict[str, serve.Action]":
     """
     n = str(jobs.number(job))
     return {a.name: a for a in (
-        serve.Action("save_gate", f"Save to {gate.NAME}", writes=gate.NAME,
-                     note="writes the marks and stops there"),
-        serve.Action("rework", "Redo marked", writes=gate.NAME,
-                     verb="mark", args=(n, "--rework", "--no-serve"), tone="bad",
-                     note="re-marks only the marked ones, honouring a forced ink — "
-                          "local and free"),
+        serve.Action("save_gate", "Save marks", writes=gate.NAME,
+                     note="Writes the marks and stops there."),
+        serve.Action("rework", "Re-mark marked photos", writes=gate.NAME,
+                     verb="mark", args=(n, "--rework", "--no-serve"),
+                     note="Free. Draws the mark again on the marked photos only, "
+                          "honouring a forced ink. Nothing is sent anywhere."),
         serve.Action("rebrand", "Re-mark all", verb="mark",
                      args=(n, "--rebrand", "--no-serve"),
-                     note="redoes the mark on every photo — the loop for tuning its "
-                          "size and position, at no cost"),
+                     note="Free. Draws the mark again on every photo, with the size "
+                          "and position set in mark.py — the loop for tuning them."),
         serve.Action("approve", "Approve and archive", writes=gate.NAME,
                      verb="approve", args=(n,), tone="go",
-                     note="the finals go to "
-                          f"{paths.STAGE_FOLDERS['delivery']}/ — what the client "
-                          "gets — and the whole job goes up to Drive; the copy "
-                          "here is deleted only once it has been checked",
+                     note="The finals go to "
+                          f"{paths.STAGE_FOLDERS['delivery']}/, what the client gets.",
+                     danger="Uploads the whole job to Google Drive, checks the copy "
+                            "file by file, and only then deletes the copy on this "
+                            "Mac. It cannot be undone from this page.",
                      outcome="ends_session", needs_clean=True),
     )}
 
@@ -434,8 +436,8 @@ def main() -> None:
     write_review(job, edits, marks_dir, wall, overrides)
     paths.notify(f"{jobs.short(job)} — watermark", summary)
 
-    print("\nThe 1:1 crop on the page is what matters. If something is wrong:\n"
-          "  mark it and press 'Redo marked' — or, without a server:\n"
+    print("\nThe corner at true pixels on the page is what matters. If something is wrong:\n"
+          "  mark it and press Re-mark — or, without a server:\n"
           f"  copy the marks, paste them into {paths.rel(marks_dir / gate.NAME)}, and\n  "
           + paths.cmd("mark", n, "--rework")
           + "\n\nor approve, which delivers the job:\n  "

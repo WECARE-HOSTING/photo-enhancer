@@ -170,7 +170,8 @@ def write_review(job: Path, folder: Path, model: str, wall: str) -> Path:
     # request next to the result. Read out of the logs and `gate.md` at draw
     # time — the sentences ride to a run in memory and are never state.
     dest = review.write(job, folder, pairs, model, wall, missing, marks,
-                        history=review.gather(job, folder, pairs))
+                        history=review.gather(job, folder, pairs),
+                        actions=gate_actions(job))
     gate.ensure_stub(folder, review.NAME, job.name)
     print(f"\npage        {paths.rel(dest)}")
     print(f'  open      "{dest}"')
@@ -188,19 +189,23 @@ def gate_actions(job: Path) -> "dict[str, serve.Action]":
     """
     n = str(jobs.number(job))
     return {a.name: a for a in (
-        serve.Action("save_gate", f"Save to {gate.NAME}", writes=gate.NAME,
-                     note="writes the marks and stops there — nothing is sent"),
-        serve.Action("rework", "Redo marked", writes=gate.NAME,
+        serve.Action("save_gate", "Save marks", writes=gate.NAME,
+                     note="Writes the marks and stops there. Nothing is sent."),
+        serve.Action("rework", "Redo marked photos", writes=gate.NAME,
                      verb="edit", args=(n, "--rework", "--no-serve"), tone="bad",
-                     danger="fal.ai bills per photo sent. Each sentence above "
-                            "becomes the whole prompt of one retouch.",
-                     note="phase 3: retouches only the marked ones, from the _edit"),
+                     danger="fal.ai bills for every photo it receives, and a run "
+                            "cancelled half-way is still billed for what was "
+                            "already sent.",
+                     note="Phase 3: retouches only the marked photos, each from its "
+                          "current edit, with its sentence as the whole prompt."),
         # Same rule as the clipboard approve button: approving a job you have
         # just ticked photographs in throws that rework away at the next stage.
-        serve.Action("approve", "Approve and send on", writes=gate.NAME,
+        serve.Action("approve", "Approve edits", writes=gate.NAME,
                      verb="approve", args=(n,), tone="go",
-                     note="takes the job to the watermark, "
-                          f"{paths.STAGE_FOLDERS['watermark']}/",
+                     note="Records this round and takes the job to the watermark, "
+                          f"{paths.STAGE_FOLDERS['watermark']}/.",
+                     danger="Deletes the shelved edits, the ones a retouch "
+                            "replaced. After this, none of them can be brought back.",
                      outcome="ends_session", needs_clean=True),
     )}
 
@@ -442,7 +447,7 @@ def main() -> None:
         return
 
     print("\nLook at the page, and send back what went wrong:\n"
-          f"  mark it, write what to change, and press 'Redo marked' —\n"
+          f"  mark it, write what to change, and press Redo —\n"
           "  or, without a server: copy the marks, paste them into "
           f"{paths.rel(folder / gate.NAME)}, and\n  "
           + paths.cmd("edit", n, "--rework")

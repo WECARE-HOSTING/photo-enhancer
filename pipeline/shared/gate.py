@@ -2,23 +2,17 @@
 """What the three gate pages share, and the format they hand work back in.
 
     import gate
-    page = TEMPLATE.format(css=gate.BASE_CSS + OWN_CSS,
-                           js=gate.BASE_JS + OWN_JS, ...)
+    payload = gate.frame("edit", folder, ..., commands={"open": reopen, ...})
+    payload.update(rooms=..., items=...)
+    gate.write_page(folder, payload)
 
 Three pages ask a human for a decision, each a `review.html` in its own stage
 folder: selection (which photos), edit (is the edit right), watermark (is the
-logo right). Their layouts genuinely differ — a 215px grid, a before/after pair, a 1:1 crop of
-one corner — so this module deliberately does **not** own layout. It owns the
-palette, the clipboard, the lightbox and the wire format: the four things that
-had already drifted between the two pages that existed before.
-
-One drift was a real bug. `review.py` handled a rejected clipboard write;
-`cull.py` did not, so a blocked clipboard on the contact sheet did nothing at all
-and said nothing. Sharing `copy()` fixes that everywhere at once.
-
-CSS and JS are injected through `.format()` rather than living inside the
-template, so they no longer need doubled braces. `review.py`'s stylesheet used to
-be written `{{ ... }}` throughout for that reason alone.
+logo right). Their layouts genuinely differ — a contact sheet, a before/after
+pair, a corner of each photo at true pixels — and all three are drawn by one
+script and one stylesheet, `ui/ui.js` and `ui/ui.css`, from a payload the stage
+builds. This module assembles the page and owns the wire format; the stage owns
+what goes into its payload.
 
 ## The wire format
 
@@ -29,14 +23,14 @@ Every decision comes back as one file beside the page: `gate.txt`. Stage 0 keeps
 A page opened from the disk cannot write that file, so it puts the text on your
 clipboard and you paste it. A page opened from `pipeline/shared/serve.py` sends the same
 text to the server, which writes it for you and can run the next command. Both
-routes exist on every page and produce the same bytes: the producing function is
-the same one either way, and `SERVE_JS` calls it rather than composing anything
-of its own. See "the server, if any", below.
+routes exist on every page and produce the same bytes: the producing function in
+`ui.js` is the same one either way, and nothing composes a file of its own. See
+"the page", below.
 
 The one-click route exists only on the served page, so a page opened from the disk
-now **says so** — a band at the top naming `Open.command`, the double-clickable
+**says so** — a band at the top naming `Open.command`, the double-clickable
 launcher this module writes beside every page, which reopens it served. The band
-and the launcher are one pair on purpose: see `serve_note()`.
+and the launcher are one pair on purpose: see `frame()`.
 
     redo LIVING_01_0002     # the sofa came out with a plastic texture
     note KITCHEN_01_0001    # the counter got brighter than I wanted, but it passes
@@ -62,6 +56,7 @@ Four things make it survive contact with a real Mac:
 
 from __future__ import annotations
 
+import base64
 import html
 import json
 import os
@@ -88,8 +83,8 @@ PAGE = "review.html"
 
 # The two words a `gate.txt` line starts with: `redo NAME # sentence` sends the
 # photo back, `note NAME # sentence` keeps it and records the sentence. Spelled
-# here and nowhere else — the pages are handed them in `GRAMMAR_JS`, so what a
-# page writes and what `parse()` reads cannot drift apart.
+# here and nowhere else — the pages are handed them in their payload's tokens
+# (`frame()`), so what a page writes and what `parse()` reads cannot drift apart.
 REDO, NOTE = "redo", "note"
 
 # Options a comment may carry, e.g. `# ink=light`. Stripped out of the text the
@@ -178,6 +173,15 @@ def parse(path: Path) -> "list[Mark]":
     return marks
 
 
+# How `picks.txt` joins the frames of a bracket into one photograph, and the lines
+# the contact sheet writes above its picks. Both go to the page in its payload:
+# `picks()` below is the reader, the sheet is the writer.
+BRACKET = "+"
+PICKS_HEADER = ("# picks.txt — one scene per line, in gallery order.\n"
+                '# A "+" joins the frames of a bracket into one photo.\n'
+                '# After a "#" is a comment, and it goes into the job record.\n')
+
+
 def picks(shoot: Path) -> "tuple[list[list[str]], dict[str, str]]":
     """Read stage 0's `picks.txt` into (scenes, note by first frame).
 
@@ -202,7 +206,7 @@ def picks(shoot: Path) -> "tuple[list[list[str]], dict[str, str]]":
         if not line or line.startswith("#"):
             continue
         body, _, note = line.partition("#")
-        frames = [f.strip() for f in body.split("+") if f.strip()]
+        frames = [f.strip() for f in body.split(BRACKET) if f.strip()]
         if frames:
             scenes.append(frames)
             if note.strip():
@@ -377,581 +381,132 @@ def repeats(job_dir: Path, stage: str, marks: "list[Mark]") -> "list[str]":
             if m.back and f"| `{m.key}` | {REDO} |" in seen]
 
 
-# ------------------------------------------------------------------- page bits
+# ------------------------------------------------------------------- the page
+#
+# Each stage writes one `review.html` into its own folder: the stylesheet and the
+# script the three gates share (`ui/ui.css`, `ui/ui.js`), the Archivo font, and
+# one payload — everything that page shows, as JSON, built by the stage from the
+# data it has always used. Nothing else differs between the three pages.
+#
+# Self-contained on purpose. The server serves the stage folder and nothing above
+# it, and a page opened from the disk has to look exactly like a served one, so
+# nothing the page needs may live anywhere but inside it.
+#
+# The files its buttons write are composed in `ui.js`, from tokens in that
+# payload: the grammar's two words and the options above, `picks.txt`'s header
+# and bracket join below, the catalogue's column positions from `rooms.py`. Each
+# token is handed over by the code that reads the file back, so a writer and its
+# reader cannot drift apart — and the copy button and the served button call the
+# same function, so a pasted file and a saved one are the same bytes.
 
-def esc(s: "str | Path") -> str:
-    return html.escape(str(s), quote=True)
+UI_DIR = paths.SHARED / "ui"
+FONTS = ("archivo-latin-var.woff2", "archivo-latin-ext-var.woff2")
+
+# What the header calls each stage. The last one is where a job ends up, which
+# the page names as an outcome rather than as a folder.
+STAGE_LABELS = {"selection": "Selection", "edit": "Edit",
+                "watermark": "Watermark", "delivery": "Delivered"}
 
 
 def js(value) -> str:
-    """A Python value as a JS literal, safe to sit inside a <script> tag."""
-    return json.dumps(value, ensure_ascii=False).replace("</", "<\\/")
+    """A Python value as JSON that is safe inside a <script> element.
+
+    Every `<` becomes `\\u003c`, which JSON reads back as the same character. A
+    plain dump would let a file name or a note holding `</script>` end the element
+    early, or `<!--` put the parser into a state where the real end tag no longer
+    counts; with no `<` left in the text, neither can happen."""
+    return json.dumps(value, ensure_ascii=False).replace("<", "\\u003c")
 
 
-PALETTE_CSS = """
-:root { color-scheme: light dark; --bg:#fff; --fg:#111; --dim:#666; --line:#e2e2e2;
-        --ok:#0a7d3c; --rej:#b3261e; --warnbg:#fff4e5; --warnfg:#8a4b00;
-        --note:#f6f6f4; }
-@media (prefers-color-scheme: dark) {
-  :root { --bg:#141414; --fg:#ececec; --dim:#9a9a9a; --line:#2e2e2e;
-          --ok:#4ec97f; --rej:#ff6b5e; --warnbg:#3a2c14; --warnfg:#ffd28a;
-          --note:#1c1c1c; } }
-"""
+def image_size(path: "Path | None") -> "list[int] | None":
+    """`[width, height]` of an image file, read from its header, or None.
 
-BASE_CSS = PALETTE_CSS + """
-* { box-sizing:border-box }
-body { margin:0; padding:1.4rem 1.4rem 6rem; background:var(--bg); color:var(--fg);
-  font:14px/1.5 ui-sans-serif, -apple-system, "Segoe UI", system-ui, sans-serif }
-h1 { font-size:1.35rem; margin:0 0 .3rem }
-.sub { color:var(--dim); font-size:12.5px; margin:0 0 1rem }
-.sub a { color:inherit }
-.warn { margin:0 0 1.2rem; padding:.6rem .8rem; border-radius:7px;
-  background:var(--warnbg); color:var(--warnfg); font-size:12.5px }
-h2 { font-size:.95rem; margin:2.2rem 0 .7rem; padding-bottom:.3rem;
-  border-bottom:1px solid var(--line); display:flex; justify-content:space-between;
-  align-items:baseline; position:sticky; top:0; background:var(--bg); z-index:2 }
-h2 small { color:var(--dim); font-weight:400 }
-code { font-family:ui-monospace, SFMono-Regular, Menlo, monospace }
-.tick { display:inline-flex; gap:.35rem; align-items:center; cursor:pointer;
-  font-size:11.5px; color:var(--dim); user-select:none }
-.tick input { width:17px; height:17px; accent-color:var(--rej); cursor:pointer; margin:0 }
-/* The comment box is a SIBLING of the label, never a child of it: a form control
-   inside a <label> toggles that label's checkbox when you click it. */
-.note { display:block; width:100%; margin-top:.45rem; padding:.4rem .55rem;
-  font:inherit; font-size:12.5px; color:var(--fg); background:var(--note);
-  border:1px solid var(--line); border-radius:6px; resize:vertical }
-.note::placeholder { color:var(--dim) }
-.note:focus { outline:2px solid var(--dim); outline-offset:-1px }
-/* Click any image to fill the window with it. The one comparison a side-by-side
-   layout cannot make is "is this detail right", and that needs the pixels. */
-body.zoom { overflow:hidden }
-#zoom { display:none; position:fixed; inset:0; z-index:20; background:#000d;
-  backdrop-filter:blur(4px); cursor:zoom-out; padding:1rem }
-#zoom.on { display:flex; align-items:center; justify-content:center }
-#zoom img { max-width:100%; max-height:100%; object-fit:contain; border-radius:6px }
-#bar { position:fixed; left:0; right:0; bottom:0; padding:.7rem 1.4rem;
-  background:color-mix(in srgb, var(--bg) 92%, transparent);
-  backdrop-filter:blur(12px); border-top:1px solid var(--line);
-  display:flex; gap:.8rem; align-items:center; z-index:9; flex-wrap:wrap }
-button { font:inherit; padding:.42rem .85rem; border-radius:7px; cursor:pointer;
-  border:1px solid var(--line); background:var(--bg); color:var(--fg) }
-button.go { background:var(--ok); border-color:var(--ok); color:#fff; font-weight:600 }
-button.bad { background:var(--rej); border-color:var(--rej); color:#fff; font-weight:600 }
-button:disabled { opacity:.4; cursor:not-allowed }
-#n { font-variant-numeric:tabular-nums; font-weight:600 }
-#hint { color:var(--dim); margin-left:auto; font-size:12px; text-align:right }
-"""
-
-# The grammar's words, handed to the page rather than typed into it: `markLines()`
-# writes them, `parse()` reads them, and both get them from the constants above.
-GRAMMAR_JS = (f"const GATE_REDO = {js(REDO)}, GATE_NOTE = {js(NOTE)};\n"
-              f"const GATE_OPTS = {js(list(OPTIONS))};\n")
-
-# Shared behaviour. A page supplies GATE_HEADER, GATE_FILE and PREFILL, and may
-# define paintExtra() to update its own counters.
-BASE_JS = GRAMMAR_JS + """
-// Checkboxes ONLY. The stage-2 page also gives its override radios a data-key,
-// and a bare input[data-key] picked those up too: the "auto" radio ships
-// checked, so paint() counted every photo as marked, the counter read N with
-// nothing ticked, and the Approve button could never enable.
-const boxes = () => [...document.querySelectorAll('input[type="checkbox"][data-key]')];
-const noteOf = k => document.querySelector('textarea[data-key="' + CSS.escape(k) + '"]');
-const optOf  = k => {
-  const el = document.querySelector('[data-opt][data-key="' + CSS.escape(k) + '"]:checked');
-  return el ? el.value : '';
-};
-let dirty = false;
-
-function markLines() {
-  const out = [];
-  boxes().forEach(b => {
-    const k = b.dataset.key;
-    const t = noteOf(k), o = optOf(k);
-    let note = (t ? t.value : '').replace(/\\s+/g, ' ').trim();
-    if (o) note = (note ? note + ' ' : '') + o;
-    if (!b.checked && !note) return;
-    const name = (b.checked ? GATE_REDO : GATE_NOTE) + ' ' + k;
-    out.push(note ? name.padEnd(33) + '# ' + note : name);
-  });
-  return out;
-}
-
-function payload() {
-  return GATE_HEADER + '\\n' + markLines().join('\\n') + '\\n';
-}
-
-function copy(text, msg) {
-  navigator.clipboard.writeText(text).then(
-    () => { dirty = false; document.getElementById('hint').textContent = msg; },
-    () => { document.getElementById('hint').textContent =
-             'Clipboard bloqueado — abra este arquivo do disco, não por http.'; });
-}
-
-function copyMarks() {
-  const n = markLines().length;
-  copy(payload(), n
-    ? 'Copiado (' + n + ') — cole em ' + GATE_FILE + ' substituindo tudo (⌘A ⌘V ⌘S)'
-    : 'Nada marcado — copiado assim mesmo, o arquivo fica vazio.');
-}
-
-function setAll(v) { boxes().forEach(b => b.checked = v); dirty = true; paint(); }
-
-function paint() {
-  const on = boxes().filter(b => b.checked);
-  const el = document.getElementById('n');
-  if (el) el.textContent = on.length;
-  boxes().forEach(b => {
-    const item = b.closest('[data-item]');
-    if (item) item.classList.toggle('out', b.checked);
-  });
-  const per = {};
-  on.forEach(b => per[b.dataset.group] = (per[b.dataset.group] || 0) + 1);
-  document.querySelectorAll('.rej').forEach(x => {
-    x.textContent = per[x.dataset.for] || 0;
-  });
-  const ok = document.getElementById('ok');
-  if (ok) {
-    // Approving a job you have just ticked photographs in is always a mistake:
-    // the rework would be thrown away by the step that archives it.
-    ok.disabled = on.length > 0 || !APPROVABLE;
-    ok.title = on.length ? 'Limpe as marcações ou copie-as primeiro'
-             : (APPROVABLE ? '' : 'Alguma foto ainda não tem resultado');
-  }
-  if (typeof paintExtra === 'function') paintExtra(on);
-}
-
-document.addEventListener('change', e => {
-  if (e.target.matches('input[data-key], [data-opt]')) { dirty = true; paint(); }
-});
-document.addEventListener('input', e => {
-  if (e.target.matches('textarea[data-key]')) dirty = true;
-});
-function closeZoom() {
-  document.getElementById('zoom').classList.remove('on');
-  document.body.classList.remove('zoom');
-}
-
-// The lightbox used to carry an inline onclick that closed on any click inside
-// it. That fired while the event was still bubbling, so a page handler further
-// out never got to act — the edit page's A/B flip was reachable only by keyboard.
-// Now the backdrop closes, and a click on the image asks the page first.
-document.addEventListener('click', e => {
-  if (e.target.matches('img.zoomable')) {
-    const z = document.getElementById('zoom');
-    z.querySelector('img').src = e.target.dataset.full || e.target.src;
-    z.classList.add('on');
-    document.body.classList.add('zoom');
-  } else if (e.target.matches('#zoom img')) {
-    if (typeof zoomFlip === 'function') zoomFlip(); else closeZoom();
-  } else if (e.target.id === 'zoom') {
-    closeZoom();
-  }
-});
-document.addEventListener('keydown', e => {
-  if (e.key === 'Escape') closeZoom();
-});
-
-// Prevents the loss instead of recovering from it, which is why there is no
-// localStorage layer here: Safari refuses it under file:// anyway, and the
-// durable draft is the pasted file, which this page is pre-filled from.
-window.addEventListener('beforeunload', e => {
-  if (!dirty || !markLines().length) return;
-  e.preventDefault();
-  e.returnValue = '';
-});
-
-// Pre-fill from whatever is already in gate.txt.
-PREFILL.forEach(m => {
-  const b = document.querySelector('input[data-key="' + CSS.escape(m.key) + '"]');
-  if (b) b.checked = m.back;
-  const t = noteOf(m.key);
-  if (t && m.comment) t.value = m.comment;
-  // The radios carry the whole token ("ink=light"), which is what optOf()
-  // reads back and what markLines() writes. Restoring from the bare value
-  // ("light") matched nothing, so a forced ink silently reverted to auto on the
-  // next copy — the opposite of what pre-filling is for.
-  const opt = m.opts ? GATE_OPTS.find(o => m.opts[o]) : undefined;
-  const tok = opt ? opt + '=' + m.opts[opt] : '';
-  if (tok) {
-    const r = document.querySelector('[data-opt][data-key="' + CSS.escape(m.key)
-                                     + '"][value="' + tok + '"]');
-    if (r) r.checked = true;
-  }
-});
-paint();
-"""
+    The page lays a photograph out before it has loaded, from these two numbers,
+    so a sheet of 300 does not jump about while the proxies arrive."""
+    if not path:
+        return None
+    try:
+        from PIL import Image
+        with Image.open(path) as im:
+            return list(im.size)
+    except Exception:                    # noqa: BLE001 — a missing size is a layout detail
+        return None
 
 
-# --------------------------------------------------------- the server, if any
-#
-# `pipeline/shared/serve.py` is the other half of this. When the page is opened from it
-# rather than from the disk, these buttons appear beside the clipboard ones and
-# do the pasting and the typing for you. Under `file://` they never appear, and
-# nothing on this page changes at all — the first line of `srvProbe()` is the
-# entire fallback, and the clipboard route stays exactly as it was.
-
-SERVE_BAR = '<span id="srvbar"></span>'     # where the buttons get built
-
-# Every colour here has a fallback, because `cull.py`'s page does not use
-# BASE_CSS — it has a palette of its own, older and named differently. Rather
-# than fold the two (a refactor with its own blast radius, for no gain here),
-# each `var()` names both spellings and this stylesheet drops into either page.
-SERVE_CSS = """
-#srvbar { display:inline-flex; gap:.5rem; flex-wrap:wrap }
-#srvbar:not(:empty)::before { content:''; width:1px; align-self:stretch;
-  background:var(--line); margin-right:.1rem }
-dialog#srvask { border:1px solid var(--line); border-radius:11px; padding:0;
-  max-width:min(46rem, 92vw); background:var(--bg); color:var(--fg) }
-dialog#srvask::backdrop { background:#0009; backdrop-filter:blur(3px) }
-#srvask .in { padding:1.1rem 1.2rem }
-#srvask h3 { margin:0 0 .5rem; font-size:1.05rem }
-#srvask p { margin:.4rem 0; font-size:13px }
-#srvask .cmd { display:block; margin:.7rem 0; padding:.5rem .6rem; font-size:12px;
-  background:var(--note, #8881); border:1px solid var(--line); border-radius:6px;
-  overflow-x:auto; white-space:pre }
-#srvask .danger { color:var(--warnfg); background:var(--warnbg); padding:.5rem .6rem;
-  border-radius:6px }
-#srvbar button.go, #srvask button.go { color:#fff; font-weight:600;
-  background:var(--ok, var(--pick)); border-color:var(--ok, var(--pick)) }
-#srvbar button.bad, #srvask button.bad { color:#fff; font-weight:600;
-  background:var(--rej, var(--flag)); border-color:var(--rej, var(--flag)) }
-#srvbar button:disabled, #srvask button:disabled { opacity:.4; cursor:not-allowed }
-#srvask ol { margin:.5rem 0; padding-left:1.3rem; font-size:12.5px; max-height:32vh;
-  overflow-y:auto }
-#srvask li { margin:.2rem 0 }
-#srvask li q { color:var(--dim) }
-#srvask .row { display:flex; gap:.6rem; justify-content:flex-end;
-  padding:.8rem 1.2rem; border-top:1px solid var(--line) }
-#srvout { position:fixed; right:1rem; bottom:4.6rem; z-index:12; width:min(46rem, 92vw);
-  max-height:52vh; display:flex; flex-direction:column; border-radius:10px;
-  border:1px solid var(--line); background:var(--bg); overflow:hidden;
-  box-shadow:0 10px 40px #0004 }
-#srvout header { display:flex; gap:.6rem; align-items:center; padding:.5rem .7rem;
-  border-bottom:1px solid var(--line); font-size:12.5px }
-#srvout header b { font-weight:600 }
-#srvout header .sp { margin-left:auto }
-#srvout pre { margin:0; padding:.6rem .7rem; overflow:auto; font-size:11.5px;
-  line-height:1.45; white-space:pre-wrap; word-break:break-word;
-  font-family:ui-monospace, SFMono-Regular, Menlo, monospace }
-#srvout.bad { border-color:var(--rej, var(--flag)) }
-/* The band a page opened from the disk shows instead of an empty #srvbar. It
-   ships hidden, and `#srvoff[hidden]` has to be spelled out: a `display:flex`
-   rule outranks the hidden attribute's UA stylesheet, and the band would then be
-   on in every served page, permanently. */
-#srvoff { margin:0 0 1.2rem; padding:.7rem .85rem; border-radius:8px;
-  background:var(--warnbg); color:var(--warnfg); font-size:12.5px;
-  display:flex; flex-wrap:wrap; gap:.45rem .7rem; align-items:center }
-#srvoff[hidden] { display:none }
-#srvoff .how { flex:1 1 100% }
-#srvoff code { font-family:ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size:11.5px; padding:.3rem .5rem; border-radius:6px; max-width:100%;
-  background:color-mix(in srgb, var(--warnfg) 13%, transparent);
-  overflow-x:auto; white-space:pre }
-#srvoff button { font:inherit; font-size:12px; padding:.28rem .7rem;
-  border-radius:6px; cursor:pointer; border:1px solid var(--warnfg);
-  background:transparent; color:var(--warnfg) }
-#srvcmdhint { font-size:11.5px }
-"""
+def buttons(actions: "dict", extra: "dict[str, dict]") -> "list[dict]":
+    """The page's half of each server action: the contract the server reports
+    (`serve.Action.as_json()`), plus how the page names it — its role, and the
+    label it wears while it runs and after."""
+    return [{**a.as_json(), **extra.get(name, {})} for name, a in actions.items()]
 
 
-# ------------------------------------------------- when there is no server
-#
-# The first line of `srvProbe()` is still the entire `file://` fallback — no
-# fetch, no console error, no buttons — but it used to return in *silence*,
-# leaving `#srvbar` empty with nothing to say why, and the bar showing only the
-# copy button in a flow that no longer needs copying at all.
-#
-# These two are deliberately one pair: `serve_note()` is the band that names
-# `LAUNCHER`, `write_launcher()` is what puts that file there. Both are handed the
-# same command string by the caller, so the band cannot name a file nobody wrote,
-# nor print a command that file does not run.
+def frame(page: str, folder: Path, *, short: str, number: int, delivery: str,
+          job_folder: str, files: dict, commands: dict, tokens: dict,
+          actions: "list[dict]") -> dict:
+    """The part of a page's payload that is the same on the three gates — and the
+    launcher beside the page.
 
-def serve_note(command: str) -> str:
-    """The band a page shows when it was opened from the disk.
-
-    Ships hidden and is revealed by `srvOffline()`, never the other way round: a
-    served page must not flash a warning it is about to take away. The command is
-    baked into the HTML at write time because under `file://` there is nothing to
-    ask — the `actions` registry only exists on the other route.
-
-    The sentence naming the launcher is left out where `write_launcher()` writes
-    none, so the band never points at a file that is not there.
+    `commands["open"]` reopens the page served. One string, two users: the band a
+    page shows when it was opened from the disk, and `Open.command`, written here
+    beside it, which is that band's one-click version — spelled once so the two
+    cannot disagree. Where `write_launcher()` writes nothing the payload names no
+    launcher, so the band never points at a file that is not there.
     """
-    how = (f'<span class="how">In one click: <b>{esc(LAUNCHER)}</b>, in this same '
-           'folder — double-click it in Finder and this page reopens served, with '
-           'its buttons.</span>') if sys.platform == "darwin" else ""
-    return (
-        '<div id="srvoff" hidden>'
-        '<b>This page was opened from the disk.</b> That is why the one-click '
-        'buttons («Redo marked», «Approve…») are not here: they talk to the '
-        'server the command below starts. The copy buttons keep working as '
-        'always — copy, paste into the file beside this one, run the command.'
-        + how +
-        f'<code id="srvcmd">{esc(command)}</code>'
-        '<button type="button" onclick="srvCopyCmd()">Copy the command</button>'
-        '<span id="srvcmdhint"></span></div>')
-
-# The page supplies GATE_TEXT: {filename it writes -> function returning its
-# bytes}. Those functions are the ones the clipboard buttons already call, so
-# what gets written is what would have been pasted, to the byte.
-SERVE_JS = """
-const SRV = { on:false, gen:0, tok:'', acts:{}, run:null, busy:false };
-
-// BASE_JS's unsaved-work guard. The selection page does not use BASE_JS and has
-// no such variable, so this is a check and not an assignment to a global that
-// would only exist on one of the two pages.
-function srvUndirty() { if (typeof dirty !== 'undefined') dirty = false; }
-
-// Under file:// there is no bar to build and no state to fetch, so the page
-// explains itself instead of looking broken. It only unhides text that is already
-// in the HTML, so a page with no JS at all is no worse off than before.
-function srvOffline() {
-  const el = document.getElementById('srvoff');
-  if (el) el.hidden = false;
-}
-
-function srvCopyCmd() {
-  const code = document.getElementById('srvcmd');
-  const hint = document.getElementById('srvcmdhint');
-  if (!code) return;
-  // With a trailing newline, like copyApprove()'s: pasted into Terminal it runs,
-  // instead of sitting there waiting for a return nobody realises is missing.
-  navigator.clipboard.writeText(code.textContent + '\\n').then(
-    () => { hint.textContent = 'Comando copiado — cole no terminal ✓'; },
-    () => {
-      // The same rejection copy() has always handled, with the fallback that
-      // needs no permission at all: select it, and ⌘C works.
-      const r = document.createRange();
-      r.selectNodeContents(code);
-      const s = getSelection();
-      s.removeAllRanges();
-      s.addRange(r);
-      hint.textContent = 'Clipboard bloqueado — o comando está selecionado, ⌘C';
-    });
-}
-
-function srvHead(extra) {
-  const h = { 'Content-Type':'application/json', 'X-Gate-Token':SRV.tok };
-  if (extra !== false) h['X-Gate-Gen'] = String(SRV.gen);
-  return h;
-}
-
-async function srvProbe() {
-  // Still the whole file:// fallback. No fetch, no console error, no buttons —
-  // the one thing it does now is say so, which is what stops an empty barra from
-  // reading as a broken page.
-  if (!location.protocol.startsWith('http')) return srvOffline();
-  SRV.tok = new URLSearchParams(location.search).get('t') || '';
-  let s;
-  try {
-    // These two stay silent on purpose. They mean "served over http, but not by
-    // *this* server" — a plain python -m http.server, or a tab left open on a
-    // dead session — and the band's "aberta do disco" would be a lie there.
-    const r = await fetch('/_gate/state');
-    if (!r.ok) return;
-    s = await r.json();
-  } catch (e) { return; }
-  SRV.on = true;
-  SRV.gen = s.gen;
-  s.actions.forEach(a => SRV.acts[a.name] = a);
-  srvBuild(s.actions);
-  if (s.running) srvOpen(s.running.action, s.running.id, 0);
-}
-
-function srvBuild(actions) {
-  const bar = document.getElementById('srvbar');
-  if (!bar) return;
-  actions.forEach(a => {
-    const b = document.createElement('button');
-    b.textContent = a.label;
-    if (a.tone) b.className = a.tone;
-    b.dataset.act = a.name;
-    if (a.needsClean) b.dataset.clean = '1';
-    b.title = a.note || a.cmd || '';
-    b.onclick = () => srvAsk(a.name);
-    bar.appendChild(b);
-  });
-  srvPaint();
-}
-
-// The same rule the clipboard Aprovar button has always had, applied to the
-// server's copy of it: a job you have just ticked photographs in cannot be
-// approved, because the archive step would throw that rework away.
-function srvPaint() {
-  const bar = document.getElementById('srvbar');
-  if (!bar) return;
-  const ticked = (typeof boxes === 'function')
-    ? boxes().filter(b => b.checked).length : 0;
-  bar.querySelectorAll('button[data-clean]').forEach(b => {
-    b.disabled = ticked > 0 || SRV.busy;
-    b.title = ticked ? 'Limpe as marcações ou mande-as primeiro'
-                     : ((SRV.acts[b.dataset.act] || {}).note || '');
-  });
-}
-document.addEventListener('change', e => {
-  if (e.target.matches && e.target.matches('input[data-key]')) srvPaint();
-});
-
-function textFor(name) {
-  const a = SRV.acts[name];
-  if (!a || !a.writes) return null;
-  const make = (typeof GATE_TEXT === 'object') && GATE_TEXT[a.writes];
-  return make ? make() : null;
-}
-
-// A page may define srvSummary(name) to show exactly what it is about to send.
-// On the edit page that is every photograph going back with its sentence — the
-// last moment before a paid run to notice you wrote it about the wrong photo.
-function srvDetail(name) {
-  return (typeof srvSummary === 'function') ? (srvSummary(name) || '') : '';
-}
-
-function srvAsk(name) {
-  const a = SRV.acts[name];
-  if (!a) return;
-  let dlg = document.getElementById('srvask');
-  if (!dlg) {
-    dlg = document.createElement('dialog');
-    dlg.id = 'srvask';
-    document.body.appendChild(dlg);
-  }
-  const text = textFor(name);
-  const lines = text === null ? 0 : text.split('\\n').filter(l =>
-    l.trim() && !l.trim().startsWith('#')).length;
-  const esc = s => String(s).replace(/[&<>]/g,
-    c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;' }[c]));
-
-  const bits = [];
-  if (a.writes) bits.push('<p>Grava <code>' + esc(a.writes) + '</code> — ' +
-    lines + ' linha(s), o mesmo texto do botão de copiar.</p>');
-  if (a.cmd) bits.push('<p>E roda:</p><code class="cmd">' + esc(a.cmd) + '</code>');
-  else bits.push('<p>Não roda nada — só grava o arquivo.</p>');
-  const detail = srvDetail(name);
-  if (detail) bits.push(detail);
-  if (a.danger) bits.push('<p class="danger">' + esc(a.danger) + '</p>');
-  if (a.outcome === 'ends_session')
-    bits.push('<p class="danger">Isto encerra a revisão: o trabalho sai desta ' +
-      'pasta e esta página para de responder.</p>');
-
-  dlg.innerHTML = '<form method="dialog"><div class="in"><h3>' + esc(a.label) +
-    '</h3>' + bits.join('') + '</div><div class="row">' +
-    '<button value="no">Cancelar</button>' +
-    '<button value="yes" class="' + (a.tone || 'go') + '">Confirmar</button>' +
-    '</div></form>';
-  dlg.onclose = () => { if (dlg.returnValue === 'yes') srvGo(name); };
-  dlg.showModal();
-}
-
-async function srvGo(name) {
-  const a = SRV.acts[name];
-  if (SRV.busy) return;
-  SRV.busy = true;
-  const text = textFor(name);
-  const body = { action: name };
-  if (text !== null) body.text = text;
-  const where = a.cmd ? '/_gate/run' : '/_gate/save';
-  let out;
-  try {
-    const r = await fetch(where, { method:'POST', headers:srvHead(),
-                                   body:JSON.stringify(body) });
-    out = await r.json();
-    if (!r.ok) {
-      SRV.busy = false;
-      return srvOpen(name, null, null, out.error || ('erro ' + r.status));
+    launcher = write_launcher(folder, commands["open"])
+    return {
+        "page": page,
+        "stage": page,
+        "stages": [{"id": s, "label": STAGE_LABELS[s]} for s in paths.STAGES],
+        "generated": datetime.now().isoformat(timespec="seconds"),
+        "job": {"id": short, "number": f"{number:04d}", "delivery": delivery,
+                "folder": job_folder},
+        "files": {"page": PAGE, "launcher": launcher.name if launcher else None,
+                  **files},
+        "commands": commands,
+        "tokens": {"redo": REDO, "note": NOTE, "opts": list(OPTIONS), **tokens},
+        "actions": actions,
     }
-  } catch (e) {
-    SRV.busy = false;
-    return srvOpen(name, null, null, 'o servidor não respondeu — ele ainda ' +
-      'está rodando no terminal?');
-  }
-  srvUndirty();
-  if (!a.cmd) {
-    SRV.busy = false;
-    document.getElementById('hint').textContent =
-      'Gravado em ' + a.writes + ' ✓';
-    return;
-  }
-  srvOpen(name, out.run, 0);
-}
-
-function srvPanel() {
-  let el = document.getElementById('srvout');
-  if (el) return el;
-  el = document.createElement('section');
-  el.id = 'srvout';
-  el.innerHTML = '<header><b class="what"></b><span class="st"></span>' +
-    '<span class="sp"></span><button class="kill">Cancelar a rodada</button>' +
-    '<button class="hide">Fechar</button></header><pre></pre>';
-  document.body.appendChild(el);
-  el.querySelector('.hide').onclick = () => el.remove();
-  el.querySelector('.kill').onclick = () => srvCancel();
-  return el;
-}
-
-function srvOpen(name, runId, from, error) {
-  const el = srvPanel();
-  el.classList.toggle('bad', !!error);
-  el.querySelector('.what').textContent = (SRV.acts[name] || {}).label || name;
-  el.querySelector('.kill').hidden = !runId;
-  const pre = el.querySelector('pre');
-  if (error) {
-    el.querySelector('.st').textContent = '— não rodou';
-    pre.textContent = error;
-    return;
-  }
-  SRV.run = runId;
-  pre.textContent = '';
-  el.querySelector('.st').textContent = '— rodando';
-  const es = new EventSource('/_gate/stream?run=' + runId + '&from=' + (from || 0));
-  es.addEventListener('line', e => {
-    pre.textContent += e.data + '\\n';
-    pre.scrollTop = pre.scrollHeight;
-  });
-  es.addEventListener('end', e => {
-    es.close();
-    SRV.busy = false;
-    SRV.run = null;
-    el.querySelector('.kill').hidden = true;
-    let d = {};
-    try { d = JSON.parse(e.data); } catch (x) {}
-    SRV.gen = d.gen || SRV.gen;
-    el.classList.toggle('bad', d.code !== 0);
-    el.querySelector('.st').textContent = d.code === 0 ? '— pronto' :
-      '— parou com erro ' + d.code + ', nada mudou de página';
-    if (d.outcome === 'reload') { srvUndirty(); setTimeout(() => location.reload(), 700); }
-    if (d.outcome === 'ends_session') {
-      document.querySelectorAll('#srvbar button').forEach(b => b.disabled = true);
-      el.querySelector('.st').textContent =
-        '— pronto. O trabalho saiu desta pasta; esta página é só leitura agora.';
-    }
-  });
-  es.onerror = () => {
-    // The stream drops when the server stops answering, which after an
-    // ends_session run is the expected ending, not a failure.
-    es.close();
-    SRV.busy = false;
-  };
-}
-
-async function srvCancel() {
-  if (!SRV.run) return;
-  if (!confirm('Interromper a rodada?\\n\\nO que já foi enviado à fal.ai já foi ' +
-      'cobrado. Uma foto no meio do caminho pode ficar sem o _edit.jpg — nesse ' +
-      'caso ela volta a rodar na próxima vez.')) return;
-  try {
-    await fetch('/_gate/cancel', { method:'POST', headers:srvHead(false),
-                                   body:JSON.stringify({ run:SRV.run }) });
-  } catch (e) {}
-}
-
-srvProbe();
-"""
 
 
-def zoom_div() -> str:
-    """The lightbox, deliberately without an inline onclick — see `closeZoom` in
-    BASE_JS for why that inline handler broke the A/B flip."""
-    return '<div id="zoom"><img alt=""></div>'
+def page(payload: dict) -> str:
+    """The whole `review.html`: stylesheet, font, payload and script, inlined."""
+    css = (UI_DIR / "ui.css").read_text(encoding="utf-8")
+    for name in FONTS:
+        data = base64.b64encode((UI_DIR / name).read_bytes()).decode("ascii")
+        css = css.replace(f"url('{name}')", f"url(data:font/woff2;base64,{data})")
+    script = (UI_DIR / "ui.js").read_text(encoding="utf-8")
+    # The two sequences that would end an element early. Neither file has a
+    # reason to hold one; if an edit ever adds it, this says so instead of
+    # shipping a page that stops halfway through its own code.
+    for text, tag in ((css, "</style"), (script, "</script")):
+        if tag in text.lower():
+            raise ValueError(f"{tag}> inside {UI_DIR.name}/ would end the page's "
+                             "element early")
+    title = (f"Job {payload['job']['number']}, "
+             f"{STAGE_LABELS[payload['page']].lower()} review")
+    return ("<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n"
+            "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
+            f"<title>{html.escape(title)}</title>\n<style>\n{css}</style>\n</head>\n"
+            "<body>\n<div id=\"app\"></div>\n"
+            "<noscript>This page needs JavaScript to draw the review.</noscript>\n"
+            f"<script type=\"application/json\" id=\"pe-payload\">{js(payload)}</script>\n"
+            f"<script>\n{script}</script>\n</body>\n</html>\n")
+
+
+def write_page(folder: Path, payload: dict) -> Path:
+    """Write `review.html` into the stage folder. Returns its path.
+
+    Through a temporary, like everything else this pipeline writes: the page is
+    rewritten while a browser may be asking for it, and half a page renders as a
+    job with no photographs rather than as an error."""
+    dest = Path(folder) / PAGE
+    scratch = dest.with_name(dest.name + ".new")
+    try:
+        scratch.write_text(page(payload), encoding="utf-8")
+        os.replace(scratch, dest)
+    finally:
+        scratch.unlink(missing_ok=True)
+    return dest
 
 
 def header_line(page: str, job: str) -> str:

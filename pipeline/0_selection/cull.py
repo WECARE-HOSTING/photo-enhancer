@@ -1210,71 +1210,55 @@ def allocate(groups: "list[RoomGroup]", rules: Rules,
 
 def write_contact_sheet(job: Path, groups: "list[RoomGroup]", prof: Profile,
                         rules: Rules, story: dict, elapsed: float,
-                        note: str = "",
+                        notes: "list[str]" = (), ticks: str = "none",
                         vocab: "rooms.Vocabulary | None" = None) -> Path:
-    """One self-contained HTML file: proxies by relative path, click to pick.
+    """The contact sheet: one self-contained `review.html`, proxies by relative path.
 
     HTML rather than markdown because the work here is comparing and toggling,
     not reading. Opened from the disk it hands `picks.txt` back through the
-    clipboard; opened from `pipeline/shared/serve.py` the same text is written for you.
-    Either way the bytes come out of `picksText()` — the page composes nothing
-    of its own, and a download landing in ~/Downloads would be worse than both.
+    clipboard; opened from `pipeline/shared/serve.py` the same text is written for
+    you. Either way the bytes come out of `picksText()` in `ui.js` — the page
+    composes nothing of its own, and a download landing in ~/Downloads would be
+    worse than both.
 
     The same page also corrects a room, for the reason it exists at all: two
     bedrooms that photograph alike are told apart by looking at them side by side,
     which is what this page is. It carries the catalogue `write_catalog` just
-    wrote, **verbatim**, and the second copy button edits cells in that text
-    rather than composing a document of its own. The markdown format therefore
-    still lives only in `rooms.py`; a JS copy of it would go stale silently
-    the first time a column moved.
+    wrote, **verbatim**, and the room editor rewrites cells in that text rather
+    than composing a document of its own — handed the catalogue's shape by
+    `rooms.py`, the one place it is spelled.
+
+    `notes` are the sentences above the sheet, in order — the naming first,
+    because it decides what leaves this stage — with a little markup (`<b>`,
+    `<code>`, `<br>`) the page keeps and nothing else. `ticks` says what ticked
+    the photographs that arrive ticked: `picks`, `curated`, `ranking` or `none`.
     """
     total_files = sum(len(s.frames) for g in groups for c in g.clusters for s in c)
     total_scenes = sum(g.scenes for g in groups)
     total_angles = sum(g.angles for g in groups)
 
-    # Grouped by room code, then by the physical room inside it. The two levels are
+    # Grouped by room code, then by the physical room inside it — the page draws
+    # the two levels from the rooms' order, which is this one. The two levels are
     # different questions and collapsing them loses one: `BEDROOM_01` and
     # `BEDROOM_02` each need their own quota counter, but you want to see all the
     # bedrooms together while deciding how many bedroom photographs the gallery
     # should hold.
-    rows: "list[str]" = []
-    open_section = None
+    badges = {"manual": "yours", "vision": "corrected",
+              "keyword": "unverified", "none": "unverified"}
+    room_rows, items = [], []
     for g in groups:
-        if g.code != open_section:
-            if open_section is not None:
-                rows.append("</section>")
-            n_rooms = sum(1 for x in groups if x.code == g.code)
-            rows.append(f'<section data-code="{html.escape(g.code)}">')
-            rows.append(
-                f'<h1 class="amb">{html.escape(g.code)}'
-                f'<small>{html.escape(g.category)}'
-                + (f" · {n_rooms} rooms" if n_rooms > 1 else "")
-                + "</small></h1>")
-            open_section = g.code
-
-        capped = " · all it has" if g.angles < rules.base_per_room else ""
-        badge = ""
-        if g.code_source == "manual":
-            badge = '<b class="fix">yours</b>'
-        elif g.code_source == "vision":
-            badge = ('<b class="fix" title="'
-                     + html.escape(g.code_note or "corrected from the pictures")
-                     + '">corrected</b>')
-        elif g.code_source in ("keyword", "none"):
-            badge = '<b class="unv" title="not checked against the pictures">?</b>'
-        rows.append(
-            f'<h2 data-room="{html.escape(g.name)}">'
-            f'<span>{html.escape(g.heading)}{badge}</span>'
-            f'<small><b class="count" data-for="{html.escape(g.name)}">0</b>'
-            f'/{g.slots} picked{capped} · {g.scenes} photos · {g.angles} angles · '
-            f'{html.escape(g.category)}</small></h2>')
-        rows.append('<div class="grid">')
+        said = [g.room if g.room and fold(g.room) != fold(g.code) else "", g.area or ""]
+        room_rows.append({
+            "id": g.name, "kind": g.code, "category": g.category,
+            "label": ", ".join(x for x in said if x),
+            "slots": g.slots, "photos": g.scenes, "angles": g.angles,
+            "all": g.angles < rules.base_per_room,
+            "badge": badges.get(g.code_source, ""),
+            "note": g.code_note,
+        })
         for cluster in g.clusters:
             for i, s in enumerate(cluster):
-                rows.append(tile(job, s, g, best=i == 0, siblings=len(cluster) - 1))
-        rows.append("</div>")
-    if open_section is not None:
-        rows.append("</section>")
+                items.append(tile(job, s, g, best=i == 0, siblings=len(cluster) - 1))
 
     lo, hi = story["target"]
     accounting = f'{story["base"]} from the floor of {rules.base_per_room} per room'
@@ -1283,496 +1267,83 @@ def write_contact_sheet(job: Path, groups: "list[RoomGroup]", prof: Profile,
     if story["trimmed"]:
         accounting += f", −{story['trimmed']} trimmed"
 
-    # `</` is the one sequence that would end the script element early and let the
-    # catalogue's own text out into the document. JSON escaping does not cover it.
     catalog_path = job / rooms.CATALOG_NAME
-    payload = json.dumps({
+    n = jobs.number(job.parent)
+    # The command that reopens this sheet with its buttons alive, and the one-click
+    # version of it beside the page (`gate.frame`). `./pe open` is the free
+    # `--page-only` run: without it a reopen would ask the model about every
+    # photograph again, one paid call each.
+    payload = gate.frame(
+        STAGE, job, short=jobs.short(job.parent), number=n,
+        delivery=jobs.delivery_name(job.parent), job_folder=job.parent.name,
+        files={"picks": gate.PICKS, "rooms": rooms.CATALOG_NAME},
+        commands={"open": paths.cmd("open", n),
+                  "develop": paths.cmd("develop", n),
+                  "recut": paths.cmd("select", n, "--free")},
+        # The catalogue's shape, handed over from `rooms.py`: how many cells a row
+        # has, which of them the room editor rewrites, what it writes as the
+        # source, and what a room's name is. And `picks.txt`'s own two tokens.
+        tokens={"bracketJoin": gate.BRACKET,
+                "columns": len(rooms.COLUMNS),
+                "col": {"room": rooms.COL_ROOM, "index": rooms.COL_INDEX,
+                        "file": rooms.COL_FILE, "source": rooms.COL_SOURCE},
+                "manual": rooms.MANUAL, "roomRe": rooms.ROOM_RE.pattern,
+                "unknown": rooms.UNKNOWN},
+        actions=gate.buttons(gate_actions(job), PAGE_ACTIONS))
+    payload.update({
+        "delivery": {"type": prof.kind, "typeNote": prof.label,
+                     "files": total_files, "scenes": total_scenes,
+                     "angles": total_angles, "rooms": len(groups),
+                     "read": f"{elapsed:.0f}s", "rules": f"#{rules.fingerprint}",
+                     "quota": {"slots": story["total"], "targetMin": lo,
+                               "targetMax": hi, "note": accounting}},
+        "notes": [x for x in notes if x],
+        "ticks": ticks,
+        "kinds": list(vocab.order) if vocab else [],
+        "rooms": room_rows,
+        "items": items,
+        "picksHeader": gate.PICKS_HEADER,
         "catalog": catalog_path.read_text(encoding="utf-8")
                    if catalog_path.exists() else "",
-        "slugs": list(vocab.order) if vocab else [],
-        # The catalogue's shape, handed over from `rooms.py`, the one place it is
-        # spelled: how many cells a row has, which of them the room editor
-        # rewrites, what it writes as the source, and what a room's name is.
-        "columns": len(rooms.COLUMNS),
-        "col": {"room": rooms.COL_ROOM, "index": rooms.COL_INDEX,
-                "file": rooms.COL_FILE, "source": rooms.COL_SOURCE},
-        "manual": rooms.MANUAL,
-        "room_re": rooms.ROOM_RE.pattern,
-    }).replace("</", "<\\/")
-
-    # The command that reopens this sheet with its buttons alive, and the one-click
-    # version of it beside the page. `--page-only` is what keeps a double-click
-    # free: without it a reopen would ask the model about every photograph again,
-    # one paid call each. See `gate.serve_note`.
-    reopen = paths.cmd("open", jobs.number(job.parent))
-    gate.write_launcher(job, reopen)
-
-    dest = job / gate.PAGE
-    page = TEMPLATE.format(
-        title=html.escape(jobs.delivery_name(job.parent)),
-        stamp=datetime.now().strftime("%Y-%m-%d %H:%M"),
-        kind=prof.kind, kind_label=html.escape(prof.label),
-        files=total_files, scenes=total_scenes, angles=total_angles,
-        rooms=len(groups), elapsed=f"{elapsed:.0f}s",
-        quota=story["total"], lo=lo, hi=hi,
-        accounting=html.escape(accounting),
-        rules_id=rules.fingerprint,
-        note=f"<p class=\"note\">{note}</p>" if note else "",
-        body="\n".join(rows),
-        payload=payload,
-        catalog_name=rooms.CATALOG_NAME,
-        recull_cmd=html.escape(paths.cmd("select", jobs.number(job.parent), "--free")),
-        develop_cmd=html.escape(paths.cmd("develop", jobs.number(job.parent))),
-        # Injected, never pasted in: this template doubles every literal CSS
-        # brace for `.format()`, and gate.py's stylesheets do not.
-        serve_css=gate.SERVE_CSS,
-        serve_js=gate.SERVE_JS,
-        srv_bar=gate.SERVE_BAR,
-        srv_note=gate.serve_note(reopen),
-    )
-    # Through a temporary: the page is rewritten while a browser may be asking
-    # for it, and half a page renders as a delivery with no photographs.
-    scratch = dest.with_suffix(".html.new")
-    scratch.write_text(page, encoding="utf-8")
-    scratch.replace(dest)
-    return dest
+    })
+    return gate.write_page(job, payload)
 
 
-def tile(job: Path, s: Scene, g: RoomGroup, best: bool, siblings: int) -> str:
+def tile(job: Path, s: Scene, g: RoomGroup, best: bool, siblings: int) -> dict:
+    """One photograph on the sheet, as the page draws it.
+
+    The two model passes both get to speak here, and they are labelled apart,
+    because they answer different questions and can disagree: `saw` is what the
+    classification pass saw when it named the room, `reason` is the picker's
+    sentence. Until they were shown side by side only the picker's appeared — and
+    the picker is *told* the room, so a misfiled photograph arrived with a caption
+    agreeing with the mistake. `casa lagoa-5.jpg` sat under KITCHEN praised for
+    its fridge while the classification note, visible nowhere, said it was a
+    terrace with hammocks and a sea view. `not_this_room` is the picker's
+    objection to the room, and goes on the photograph as a red flag.
+    """
     f = s.lead
     proxy = f.proxy.relative_to(job).as_posix() if f.proxy else ""
-    names = "+".join(x.path.name for x in s.frames)
-
-    bits = []
-    if s.is_bracket:
-        bits.append(f'<b>bracket ×{len(s.frames)}</b> {html.escape(s.ev_span)}')
-    if f.focal_35mm:
-        bits.append(f"{f.focal_35mm:.0f}mm eq")
-    elif f.focal_mm:
-        bits.append(f"{f.focal_mm:.0f}mm")
-    if f.roll_deg is not None:
-        bits.append(f"roll {f.roll_deg:+.1f}°")
-    if f.convergence_deg is not None:
-        bits.append(f"splay {f.convergence_deg:.0f}°")
-    if siblings:
-        bits.append(f"{siblings} near-dup")
-
-    marks = "".join(f'<span class="flag">{html.escape(x)}</span>' for x in s.flags)
-    marks += "".join(f'<span class="warn">{html.escape(x)}</span>' for x in s.warns)
-
-    # The two model passes both get to speak here, and they are labelled, because
-    # they answer different questions and can disagree. Until they were shown side
-    # by side only the picker's sentence appeared — and the picker is *told* the
-    # room, so a misfiled photograph arrived with a caption agreeing with the
-    # mistake. `casa lagoa-5.jpg` sat under KITCHEN praised for "destacando a
-    # geladeira" while the classification note, visible nowhere on this page, said
-    # it was a terrace with hammocks and a sea view.
+    w, h = gate.image_size(f.proxy) or (3, 2)
+    flags = [{"k": "rule", "t": x} for x in s.flags]
     if s.not_this_room:
-        marks += (f'<span class="flag">não é {html.escape(g.code)}? '
-                  f'{html.escape(s.not_this_room)}</span>')
-    if s.code_note:
-        marks += (f'<span class="saw"><b>viu</b> {html.escape(s.code_note)}</span>')
-    if s.reason:
-        marks += f'<span class="why"><b>escolheu</b> {html.escape(s.reason)}</span>'
-
-    # `data-room` is what lets the page enforce the quota per room instead of only
-    # counting a grand total: the counter that matters while you are looking at
-    # the kitchen is the kitchen's.
-    #
-    # A `<div>` wrapping a `<label>`, rather than the label being the whole tile,
-    # only because of the room `<select>` below it: a form control inside a label
-    # activates that label when clicked, so picking a room would also tick the
-    # photograph. The CSS reaches all of it by descent either way.
-    return (
-        f'<div class="tile{" best" if best else ""}{" flagged" if s.flags else ""}'
-        f'{" chosen" if s.chosen else ""}">'
-        f'<label class="shot">'
-        f'<input type="checkbox" data-pick="{html.escape(names)}" '
-        f'data-room="{html.escape(g.name)}"{" checked" if s.chosen else ""}>'
-        f'<img src="{html.escape(proxy)}" loading="lazy" alt="">'
-        f'<span class="cap"><code>{html.escape(f.path.name)}</code>'
-        f'<span class="meta">{" · ".join(bits)}</span>{marks}</span>'
-        f'</label>'
-        # Populated by JS from the room list, so 48 tiles do not each carry a
-        # copy of the whole vocabulary.
-        f'<select class="rm" data-room="{html.escape(g.name)}" '
-        f'data-files="{html.escape(names)}"></select>'
-        # A sibling of the label for the same reason the <select> is: a control
-        # inside a <label> toggles that label's checkbox when clicked, so typing
-        # here would silently pick or unpick the photograph.
-        f'<textarea class="note" rows="1" data-note="{html.escape(names)}" '
-        f'placeholder="por quê">{html.escape(s.pick_note)}</textarea>'
-        f'</div>')
-
-
-TEMPLATE = """<title>{title} — contact sheet</title>
-<style>
-:root {{ color-scheme: light dark; --bg:#fff; --fg:#111; --dim:#666; --line:#e2e2e2;
-        --pick:#0a7d3c; --flag:#b3261e; --warnbg:#fff4e5; --warnfg:#8a4b00; }}
-@media (prefers-color-scheme: dark) {{ :root {{
-  --bg:#141414; --fg:#eee; --dim:#999; --line:#2e2e2e; --pick:#4ade80;
-  --flag:#ff6b6b; --warnbg:#3a2a10; --warnfg:#f5c26b; }} }}
-* {{ box-sizing:border-box }}
-body {{ margin:0; padding:1.2rem 1.4rem 6rem; background:var(--bg); color:var(--fg);
-  font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }}
-h1 {{ font-size:1.3rem; margin:0 0 .2rem }}
-.sub {{ color:var(--dim); margin:0 0 1.4rem }}
-h2 {{ font-size:1rem; margin:2rem 0 .6rem; padding-bottom:.3rem;
-  border-bottom:1px solid var(--line); display:flex; justify-content:space-between;
-  align-items:baseline; position:sticky; top:2.05rem; background:var(--bg); z-index:2 }}
-h2 small {{ color:var(--dim); font-weight:400 }}
-/* Two tiers of sticky header, offset so they stack instead of overlapping: the
-   room code stays put while you scroll through its rooms, and the room heading —
-   which carries that room's own quota counter — rides just below it. */
-h1.amb {{ font-size:.78rem; letter-spacing:.09em; text-transform:uppercase;
-  margin:2.4rem 0 0; padding:.42rem 0 .3rem; display:flex; gap:.6rem;
-  align-items:baseline; position:sticky; top:0; z-index:3; background:var(--bg);
-  border-bottom:2px solid var(--fg) }}
-h1.amb small {{ color:var(--dim); font-weight:400; letter-spacing:0;
-  text-transform:none }}
-section:first-of-type h1.amb {{ margin-top:1rem }}
-.fix, .unv {{ margin-left:.5rem; padding:.05rem .34rem; border-radius:4px;
-  font-size:10px; font-weight:700; vertical-align:.1em; letter-spacing:.03em;
-  text-transform:uppercase }}
-.fix {{ background:color-mix(in srgb, var(--pick) 15%, transparent); color:var(--pick) }}
-.unv {{ background:var(--warnbg); color:var(--warnfg) }}
-.grid {{ display:grid; gap:.7rem; grid-template-columns:repeat(auto-fill,minmax(215px,1fr)) }}
-.tile {{ display:block; border:2px solid transparent; border-radius:8px;
-  overflow:hidden; background:var(--bg); position:relative }}
-.shot {{ display:block; cursor:pointer }}
-/* The room control. Quiet until you touch it — it is a correction surface, not
-   part of the picking, and it must not compete with the checkbox for attention. */
-.note {{ display:block; width:calc(100% - 2px); margin:0 1px 1px; padding:.25rem .4rem;
-  font:inherit; font-size:11px; color:var(--fg); background:transparent;
-  border:0; border-top:1px solid var(--line); resize:vertical }}
-.note::placeholder {{ color:var(--dim); opacity:.7 }}
-.note:focus {{ outline:1px solid var(--dim); outline-offset:-1px }}
-.rm {{ display:block; width:100%; border:0; border-top:1px solid var(--line);
-  padding:.3rem .5rem; font:11px/1.4 inherit; color:var(--dim);
-  background:transparent; cursor:pointer; appearance:none }}
-.rm:hover {{ color:var(--fg); background:color-mix(in srgb, var(--fg) 5%, transparent) }}
-.rm.moved {{ color:var(--pick); font-weight:700;
-  background:color-mix(in srgb, var(--pick) 12%, transparent) }}
-.tile img {{ width:100%; aspect-ratio:4/3; object-fit:cover; display:block;
-  background:var(--line); opacity:.62; transition:opacity .12s }}
-.tile.best img {{ opacity:.85 }}
-.tile input {{ position:absolute; top:.45rem; left:.45rem; z-index:1; width:19px; height:19px;
-  accent-color:var(--pick); cursor:pointer }}
-.tile:has(input:checked) {{ border-color:var(--pick) }}
-.tile:has(input:checked) img {{ opacity:1 }}
-.tile:hover img {{ opacity:1 }}
-.tile.flagged {{ border-color:color-mix(in srgb, var(--flag) 40%, transparent) }}
-.cap {{ display:block; padding:.4rem .5rem .55rem }}
-.cap code {{ font-size:11px; color:var(--dim) }}
-.meta {{ display:block; font-size:11px; color:var(--dim); margin-top:.15rem }}
-.flag, .warn, .why, .saw {{ display:inline-block; margin:.28rem .28rem 0 0;
-  padding:.1rem .38rem; border-radius:4px; font-size:10.5px; line-height:1.5 }}
-.flag {{ background:color-mix(in srgb, var(--flag) 16%, transparent); color:var(--flag) }}
-.warn {{ background:var(--warnbg); color:var(--warnfg) }}
-.why {{ background:color-mix(in srgb, var(--pick) 13%, transparent); color:var(--pick);
-  font-style:italic }}
-/* What the classification pass saw, in the words it used to decide the room this
-   photo is filed under. Deliberately plain next to the coloured picker's reason:
-   it is evidence for a name, not an opinion about a photograph, and the two being
-   visibly different kinds of statement is what makes them worth comparing. */
-.saw {{ background:color-mix(in srgb, var(--dim) 12%, transparent); color:var(--dim) }}
-.saw b, .why b {{ text-transform:uppercase; letter-spacing:.04em; font-size:9px;
-  opacity:.75; margin-right:.2rem }}
-.tile.chosen {{ border-color:var(--pick) }}
-.count.past, #over.past {{ color:var(--flag); font-weight:700 }}
-.note {{ margin:0 0 1.2rem; padding:.6rem .8rem; border-radius:7px;
-  background:var(--warnbg); color:var(--warnfg); font-size:12.5px }}
-#bar {{ position:fixed; left:0; right:0; bottom:0; padding:.7rem 1.4rem;
-  background:color-mix(in srgb, var(--bg) 92%, transparent);
-  backdrop-filter:blur(12px); border-top:1px solid var(--line);
-  display:flex; gap:.8rem; align-items:center; z-index:9 }}
-button {{ font:inherit; padding:.42rem .85rem; border-radius:7px; cursor:pointer;
-  border:1px solid var(--line); background:var(--bg); color:var(--fg) }}
-button.go {{ background:var(--pick); border-color:var(--pick); color:#fff; font-weight:600 }}
-button.amb {{ background:var(--warnbg); border-color:var(--warnfg); color:var(--warnfg);
-  font-weight:600 }}
-#n {{ font-variant-numeric:tabular-nums; font-weight:600 }}
-#hint {{ color:var(--dim); margin-left:auto; font-size:12px }}
-{serve_css}
-</style>
-
-<h1>{title}</h1>
-<p class="sub">Type <b>{kind}</b> — {kind_label}<br>
-{files} file(s) → {scenes} scene(s) → <b>{angles} distinct angle(s)</b> across
-{rooms} room(s) · read in {elapsed} · rules <code>#{rules_id}</code> · {stamp}<br>
-Quota: <b>{quota} slots</b> for a target of {lo}–{hi} — {accounting}. Each room's
-counter turns red past its share. Grouped by room code, and within it by room, in
-the order the photographer numbered them — the order they walked the property.
-Each room's heading is the name its photographs are delivered under:
-<code>BEDROOM_02</code> becomes <code>BEDROOM_02_0001.jpg</code>. A green
-<b class="fix">corrected</b> means the picture disagreed with the filename and the
-picture won; <b class="unv">?</b> means nobody checked. Red badges are the strategy
-document's hard rules; amber are worth a second look.<br>
-<b>The line under each photograph is the room it will be delivered as</b> — change
-it when the picture disagrees, or when one room turns out to be two. Two bedrooms
-that photograph alike are only told apart here, by looking at them together, so
-<code>+ novo BEDROOM</code> gives the second one its own number, its own quota and
-its own <code>BEDROOM_02_NNNN.jpg</code>. Then copy
-<code>{catalog_name}</code>, paste it over the file beside this one, and run
-<code>{recull_cmd}</code> — free, and it re-cuts the quota for the rooms
-you just created.</p>
-{srv_note}
-{note}
-
-{body}
-
-<div id="bar">
-  <span id="n">0</span><span>of <b id="cap">{quota}</b> picked</span>
-  <button class="go" onclick="copyPicks()">Copiar picks</button>
-  <button onclick="setAll(false)">Clear</button>
-  <button onclick="fillQuota()">Fill to quota</button>
-  <button class="amb" id="cat" onclick="copyCatalog()" hidden></button>
-  {srv_bar}
-  <span id="over"></span>
-  <span id="hint">Paste into <code>picks.txt</code> beside this file, then run
-  <code>{develop_cmd}</code></span>
-</div>
-
-<script type="application/json" id="payload">{payload}</script>
-
-<script>
-const boxes = () => [...document.querySelectorAll('input[data-pick]')];
-const slotsFor = {{}};
-document.querySelectorAll('h2 .count').forEach(el => {{
-  slotsFor[el.dataset.for] = parseInt(el.parentElement.textContent.split('/')[1]);
-}});
-
-function tally() {{
-  const per = {{}};
-  boxes().forEach(b => {{ if (b.checked) per[b.dataset.room] = (per[b.dataset.room] || 0) + 1; }});
-  let over = 0;
-  document.querySelectorAll('h2 .count').forEach(el => {{
-    const room = el.dataset.for, n = per[room] || 0;
-    el.textContent = n;
-    const past = n > slotsFor[room];
-    el.classList.toggle('past', past);
-    if (past) over += n - slotsFor[room];
-  }});
-  const total = boxes().filter(b => b.checked).length;
-  document.getElementById('n').textContent = total;
-  document.getElementById('over').textContent = over
-    ? over + ' over quota' : '';
-  document.getElementById('over').className = over ? 'past' : '';
-}}
-document.addEventListener('change', e => e.target.dataset.pick && tally());
-
-function setAll(v) {{ boxes().forEach(b => b.checked = v); tally(); }}
-
-function fillQuota() {{
-  // Top-ranked, unflagged, one per angle, up to each room's share. A starting
-  // point from the measurements alone — it has not looked at the pictures.
-  const used = {{}};
-  const seen = {{}};
-  boxes().forEach(b => {{
-    const room = b.dataset.room, tile = b.closest('.tile');
-    const key = room + '|' + [...tile.parentElement.children].indexOf(tile);
-    b.checked = false;
-    if (!tile.classList.contains('best')) return;
-    if (tile.classList.contains('flagged')) return;
-    if ((used[room] || 0) >= slotsFor[room]) return;
-    used[room] = (used[room] || 0) + 1;
-    b.checked = true;
-  }});
-  tally();
-}}
-
-/* The text and the copying are two functions, not one, because there are now
-   two ways out of this page: the clipboard, and the server writing the file for
-   you. Both call this, so the two routes cannot produce different bytes. */
-function picksText() {{
-  // Order follows the page, which is the walkthrough order the photographer
-  // numbered. develop.py keeps it, so this is also the gallery order.
-  const lines = boxes().filter(b => b.checked).map(b => {{
-    const t = document.querySelector(
-      'textarea[data-note="' + CSS.escape(b.dataset.pick) + '"]');
-    const note = t ? t.value.replace(/\\s+/g, ' ').trim() : '';
-    return note ? b.dataset.pick + '   # ' + note : b.dataset.pick;
-  }});
-  return '# picks.txt — one scene per line, in gallery order.\\n'
-    + '# A "+" joins the frames of a bracket into one photo.\\n'
-    + '# After a "#" is a comment, and it goes into the job record.\\n'
-    + lines.join('\\n') + '\\n';
-}}
-
-function copyPicks() {{
-  const n = boxes().filter(b => b.checked).length;
-  copyOut(picksText(), document.querySelector('button.go'),
-          n + ' linha(s) copiada(s) \\u2713', 'Copiar picks');
-}}
-
-/* One clipboard helper for the whole page, with the failure branch the review
-   pages have always had and this one never did: under some browsers, and over
-   http rather than file://, writeText rejects — and without a catch the button
-   did nothing at all and said nothing. A silent copy button is worse than a
-   broken one, because you paste the previous clipboard and never notice. */
-function copyOut(text, btn, done, back) {{
-  navigator.clipboard.writeText(text).then(
-    () => {{
-      const was = back || btn.textContent;
-      btn.textContent = done;
-      setTimeout(() => btn.textContent = was, 1800);
-    }},
-    () => {{
-      btn.textContent = 'Clipboard bloqueado \\u2717';
-      alert('O navegador bloqueou a cópia.\\n\\n'
-            + 'Abra este arquivo direto do disco (file://), não por http.');
-      setTimeout(() => btn.textContent = back, 2500);
-    }});
-}}
-
-/* ---------------------------------------------------------------- the rooms
-
-   Reassigning a photograph is the one correction that cannot be made anywhere
-   else: `rooms.md` can say a photograph is a BEDROOM, but only looking at the
-   pictures together tells you *which* BEDROOM, and this is the only place they
-   are side by side.
-
-   The page cannot write the file, same as picks.txt. What it emits instead is
-   the catalogue it was handed, with the changed cells rewritten in place — never
-   a document composed here. `rooms.py` owns that format and a second copy of
-   it in JS would go stale the first time a column moved.                      */
-
-const PAY = JSON.parse(document.getElementById('payload').textContent);
-const ROOM_RE = new RegExp(PAY.room_re);
-const sels = () => [...document.querySelectorAll('select.rm')];
-const ORIG = new Map(sels().map(s => [s, s.dataset.room]));
-
-function roomsInPlay() {{
-  // Every room heading on the page, plus any invented since load. Ordered, so
-  // the list reads the same on every tile.
-  const out = [...document.querySelectorAll('h2[data-room]')].map(h => h.dataset.room);
-  sels().forEach(s => out.includes(s.dataset.room) || out.push(s.dataset.room));
-  return out;
-}}
-
-function nextFree(amb) {{
-  // The lowest index this room code does not already use. Counting from the rooms
-  // in play rather than from a counter means two photographs sent to
-  // `+ novo BEDROOM` land in BEDROOM_02 and BEDROOM_03 — different rooms, which is
-  // what asking for a new one twice means. To put both in the same second
-  // bedroom, send the first and then pick BEDROOM_02 by name for the rest.
-  const used = new Set(roomsInPlay()
-    .map(r => r.match(ROOM_RE))
-    .filter(m => m && m[1] === amb).map(m => parseInt(m[2])));
-  let i = 1;
-  while (used.has(i)) i++;
-  return amb + '_' + String(i).padStart(2, '0');
-}}
-
-function paint() {{
-  const rooms = roomsInPlay();
-  sels().forEach(s => {{
-    const here = s.dataset.room;
-    s.innerHTML = '';
-    const g1 = document.createElement('optgroup');
-    g1.label = 'Cômodos desta entrega';
-    rooms.forEach(r => {{
-      const o = document.createElement('option');
-      o.value = r; o.textContent = r; o.selected = r === here;
-      g1.appendChild(o);
-    }});
-    const g2 = document.createElement('optgroup');
-    g2.label = 'Novo cômodo';
-    PAY.slugs.forEach(a => {{
-      const o = document.createElement('option');
-      o.value = 'new:' + a; o.textContent = '+ novo ' + a;
-      g2.appendChild(o);
-    }});
-    s.append(g1, g2);
-    const moved = here !== ORIG.get(s);
-    s.classList.toggle('moved', moved);
-    // The checkbox counts against the room the photograph is now in, so the
-    // quota counters follow a move without a re-run.
-    s.parentElement.querySelector('input').dataset.room = here;
-  }});
-  const n = sels().filter(s => s.dataset.room !== ORIG.get(s)).length;
-  const btn = document.getElementById('cat');
-  btn.hidden = !n;
-  btn.textContent = 'Copy {catalog_name} (' + n + ')';
-  tally();
-}}
-
-document.addEventListener('change', e => {{
-  const s = e.target;
-  if (!s.classList || !s.classList.contains('rm')) return;
-  s.dataset.room = s.value.startsWith('new:')
-    ? nextFree(s.value.slice(4)) : s.value;
-  paint();
-}});
-
-/* Split for the same reason as picksText(): the server writes what this
-   returns, which is exactly what the clipboard would have carried. Returns
-   [text, how many rows it changed]. */
-function catalogText() {{
-  // Where each file is going now. Keyed by the name as the catalogue writes it,
-  // and a bracket's frames all move together because they are one photograph.
-  const want = {{}};
-  sels().forEach(s => s.dataset.files.split('+')
-    .forEach(f => want[f.trim()] = s.dataset.room));
-
-  let changed = 0;
-  const out = PAY.catalog.split('\\n').map(line => {{
-    if (!line.startsWith('|') || !line.endsWith('|')) return line;
-    const cells = line.slice(1, -1).split('|');
-    if (cells.length !== PAY.columns) return line;
-    if (cells.every(c => /^[-: ]*$/.test(c))) return line;   // separator row
-    const col = PAY.col;
-    const file = cells[col.file].trim().replace(/^`|`$/g, '');
-    const to = want[file];
-    if (!to) return line;
-    const m = to.match(ROOM_RE);
-    if (!m || (cells[col.room].trim() === m[1] && cells[col.index].trim() === m[2])) return line;
-    // The `Seen` cell is deliberately untouched: it records what the last
-    // *check* saw, and this is not a check. Leaving it is what makes the gap
-    // between the two columns proof that the change was yours.
-    const put = (i, v) =>
-      cells[i] = ' ' + v.padEnd(Math.max(cells[i].length - 2, v.length)) + ' ';
-    put(col.room, m[1]); put(col.index, m[2]); put(col.source, PAY.manual);
-    changed++;
-    return '|' + cells.join('|') + '|';
-  }}).join('\\n');
-  return [out, changed];
-}}
-
-function copyCatalog() {{
-  const [out, changed] = catalogText();
-  const b = document.getElementById('cat');
-  copyOut(out, b, changed + ' linha(s) \\u2713 — cole por cima de {catalog_name}',
-          b.textContent);
-}}
-
-paint();
-
-/* What the server writes, per file. Both entries call the function the
-   clipboard button already calls, so a saved file and a pasted one are the same
-   bytes — which is the cheapest correctness argument available. */
-const GATE_TEXT = {{
-  'picks.txt': picksText,
-  '{catalog_name}': () => catalogText()[0],
-}};
-
-function srvSummary(name) {{
-  const esc = s => String(s).replace(/[&<>]/g,
-    c => ({{ '&':'&amp;', '<':'&lt;', '>':'&gt;' }}[c]));
-  const w = (SRV.acts[name] || {{}}).writes;
-  if (w === '{catalog_name}') {{
-    const changed = catalogText()[1];
-    return '<p>' + changed + ' foto(s) mudam de cômodo.</p>' + (changed ? '' :
-      '<p class="danger">Nenhuma linha mudou — não há o que corrigir.</p>');
-  }}
-  const picked = boxes().filter(b => b.checked).length;
-  const over = document.getElementById('over').textContent.trim();
-  return '<p>' + picked + ' foto(s) escolhida(s)' +
-    (over ? ' — <b>' + esc(over) + '</b>' : '') + '.</p>';
-}}
-{serve_js}
-</script>
-"""
+        flags.append({"k": "room", "room": g.code, "t": s.not_this_room})
+    focal = f.focal_35mm or f.focal_mm
+    return {
+        "file": f.path.name,
+        "bracket": [x.path.name for x in s.frames] if s.is_bracket else None,
+        "ev": s.ev_span,
+        "src": proxy, "w": w, "h": h,
+        "room": g.name,
+        "picked": s.chosen,
+        "best": best, "dups": siblings,
+        "focal": round(focal) if focal else None,
+        "focalEq": bool(f.focal_35mm),
+        "roll": round(f.roll_deg, 1) if f.roll_deg is not None else None,
+        "splay": round(f.convergence_deg) if f.convergence_deg is not None else None,
+        "flags": flags, "warns": list(s.warns),
+        "saw": s.code_note, "reason": s.reason, "note": s.pick_note,
+    }
 
 
 # ----------------------------------------------------------------------- main
@@ -2102,37 +1673,36 @@ def main() -> None:
         picks_note = (f"The <b>{restored} tick(s)</b> come from the "
                       f"<code>{gate.PICKS}</code> that was already here, not from a "
                       "new count — the file is the answer. Change whatever you like "
-                      "and copy again.")
+                      "and save or copy again.")
 
-    note = ""
+    # What ticked the photographs that arrive ticked, said once in full above the
+    # sheet, and named on each of them.
+    note, ticks = "", "none"
     # First branch, because the other three would all be false: nothing here was
     # decided by the quota or by a model, and "nothing is pre-ticked" in
     # particular would be flatly wrong with the ticks visible on the page.
     if picks_note:
-        note = picks_note
+        note, ticks = picks_note, "picks"
     elif not prof.curate:
-        note = ("This delivery was already curated by someone, so nothing was cut and "
-                "everything is ticked. Untick anything you disagree with.")
+        note, ticks = ("This delivery was already curated by someone, so nothing was "
+                       "cut and everything is ticked. Untick anything you disagree "
+                       "with."), "curated"
     elif vision_note:
         note = vision_note
+        ticks = "ranking" if any(s.chosen for s in scenes) else "none"
     elif not args.vision:
         note = ("Nothing is pre-ticked: the quota says how many each room gets, but "
                 "not which ones. Re-run with <code>--vision</code> to have a model "
                 "propose them with a written reason, or press "
                 "<b>Fill to quota</b> to take the top-ranked frame of each angle.")
-    if size_warning and note:
-        note += "<br>" + size_warning
-    elif size_warning:
-        note = size_warning
     # The naming note goes first: it is the one thing on the sheet that decides
     # what leaves this stage, so an unverified run has to say so before anything
     # else competes for attention.
-    if code_note:
-        note = code_note + ("<br>" + note if note else "")
+    notes = [code_note, note, size_warning or ""]
 
     elapsed = time.time() - t0
-    sheet = write_contact_sheet(job, groups, prof, rules, story, elapsed, note,
-                                vocab)
+    sheet = write_contact_sheet(job, groups, prof, rules, story, elapsed, notes,
+                                ticks, vocab)
 
     brackets = [s for s in scenes if s.is_bracket]
     flagged = [s for s in scenes if s.flags]
@@ -2211,24 +1781,37 @@ def gate_actions(job: Path) -> "dict[str, serve.Action]":
     """
     n = str(jobs.number(job.parent))
     return {a.name: a for a in (
-        serve.Action("save_picks", "Save picks.txt", writes="picks.txt",
-                     note="writes the picks and stops there"),
-        serve.Action("save_rooms", f"Save {rooms.CATALOG_NAME}",
-                     writes=rooms.CATALOG_NAME,
-                     note="writes the room corrections and stops there"),
+        serve.Action("save_picks", "Save picks", writes=gate.PICKS,
+                     note="Writes the picks and stops there."),
+        serve.Action("save_rooms", "Save rooms", writes=rooms.CATALOG_NAME,
+                     note="Writes the room corrections and stops there."),
         # `--free` is what keeps this button free: `cull.py --no-classify`.
         # Without it cull.py asks the pictures about every photograph, one paid
         # call each.
         serve.Action("recull", "Save and re-cut", writes=rooms.CATALOG_NAME,
                      verb="select", args=(n, "--free", "--no-serve"),
-                     note="regroups and re-cuts the quota with the rooms you "
-                          "corrected — free, it asks the model nothing"),
-        serve.Action("develop", "Develop the job", writes="picks.txt",
+                     note="Free. No model is called: the rooms are grouped again "
+                          "with your corrections, the quota is cut again for them, "
+                          "and this page is redrawn."),
+        serve.Action("develop", "Develop job", writes=gate.PICKS,
                      verb="develop", args=(n,),
                      tone="go", outcome="ends_session",
-                     note=f"creates {paths.STAGE_FOLDERS['edit']}/ in this job with "
-                          "the picked photos"),
+                     note="Names every picked photo, builds "
+                          f"{paths.STAGE_FOLDERS['edit']}/ in this job with them "
+                          "and moves the job there."),
     )}
+
+
+# How the page names each of those buttons, and the part each plays on it. The
+# label a count-free button wears at rest is the server's own, above.
+PAGE_ACTIONS = {
+    "save_picks": {"role": "save", "doing": "Saving picks", "done": "Picks saved"},
+    "save_rooms": {"role": "save_rooms", "doing": "Saving rooms",
+                   "done": "Rooms saved", "needs": "moves"},
+    "recull": {"role": "recut", "doing": "Re-cutting", "done": "Re-cut",
+               "needs": "moves"},
+    "develop": {"role": "forward", "doing": "Developing job", "done": "Job developed"},
+}
 
 
 def serve_gate(job: Path, allowed: bool, scenes: int) -> None:
@@ -2626,8 +2209,8 @@ def split_codes(scenes: "list[Scene]", vocab: "rooms.Vocabulary",
                       for sp in sorted(splits, key=lambda sp: sp.code)
                       if sp.ok and len(sp.rooms) > 1)
     return (f"Told apart as separate rooms of the same kind: <b>{html.escape(which)}</b>. "
-            "If two of them are really one room, or one is really two, change "
-            "<b>Sala</b> under the photo and re-run — your number always wins.")
+            "If two of them are really one room, or one is really two, change the "
+            "room of the photo and re-cut — your number always wins.")
 
 
 def _apply_code(g: RoomGroup, slug: str, source: str, note: str = "",
