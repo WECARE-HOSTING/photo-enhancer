@@ -182,7 +182,7 @@ Reject outright, no matter how attractive the photograph is otherwise:
 
 - **A photograph that repeats one you have already chosen** — the same wall, the
   same corner, the same view from a few degrees or a few steps away. Only one of
-  the two can be a pick. Say so with `quase repetida`, and prefer returning fewer
+  the two can be a pick. Say so with `near repeat`, and prefer returning fewer
   photographs to returning two versions of one view: an empty slot costs the
   listing nothing, and a gallery that shows the same corner twice reads as a
   property with less to show than it has.
@@ -200,7 +200,7 @@ Reject outright, no matter how attractive the photograph is otherwise:
 was decided by a different pass, from the pictures, and it is occasionally
 mistaken. If a photograph is plainly not of the room named — a terrace among the
 kitchen photographs, a bedroom among the living room ones — put it in
-`nao_pertence` and do not choose it. Do not write a reason that goes along with
+`not_this_room` and do not choose it. Do not write a reason that goes along with
 the name: describing a terrace as a good view of the kitchen hides the mistake
 under a caption that agrees with it, and the person reviewing then has no way to
 catch it. Judging the photograph is your job; the room name is only context.
@@ -221,7 +221,7 @@ markdown fence:
 {"picks": [{"file": "<exact filename>", "rank": 1, "purpose": 0-10,
             "staging": 0-10, "reason": "<one short sentence>"}],
  "rejected": [{"file": "<exact filename>", "why": "<short reason>"}],
- "nao_pertence": [{"file": "<exact filename>", "why": "<what room it really is>"}]}
+ "not_this_room": [{"file": "<exact filename>", "why": "<what room it really is>"}]}
 
 Rules for the answer:
 
@@ -230,13 +230,13 @@ Rules for the answer:
   bad photograph, and you will be told if a room ends up short.
 - `file` must be copied exactly from the filename given with each image. Do not
   abbreviate, translate or re-number it.
-- `reason` and `why` must be written **in Brazilian Portuguese**, because they are
+- `reason` and `why` must be written **in English**, because they are
   read by the person reviewing the selection and are shown to their client. Say
-  what the photograph does or fails to do, concretely: "mostra o triângulo de
-  trabalho inteiro com a bancada limpa", not "boa foto".
+  what the photograph does or fails to do, concretely: "shows the whole work
+  triangle with the counter clear", not "good photo".
 - `rejected` is for photographs that hit one of the outright rejections above.
   You do not need to list everything you simply did not pick.
-- `nao_pertence` is for photographs that are of a *different room* — not for
+- `not_this_room` is for photographs that are of a *different room* — not for
   photographs you merely disliked, which is what `rejected` is for. Return an
   empty list when they all belong.
 

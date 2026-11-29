@@ -342,10 +342,10 @@ def parse_answer(text: str) -> dict:
 
 
 def parse_classification(text: str) -> dict:
-    """The classification answer: a JSON object carrying an `ambiente` string."""
+    """The classification answer: a JSON object carrying a `room` string."""
     data = extract_json(text)
-    if not isinstance(data.get("ambiente"), str) or not data["ambiente"].strip():
-        raise VisionError(f"answer has no 'ambiente' string: {list(data)[:6]}")
+    if not isinstance(data.get("room"), str) or not data["room"].strip():
+        raise VisionError(f"answer has no 'room' string: {list(data)[:6]}")
     return data
 
 
@@ -574,22 +574,22 @@ def _name_each(out: Classification, label, mapped, scenes: "list", vocab,
                           temperature=CLASSIFY_TEMPERATURE,
                           # Faked: one fixed, valid name for every photograph.
                           fake=lambda: {
-                              "vejo": "nada: resposta simulada, nenhum modelo olhou",
-                              "ambiente": _stand_in_slug(vocab),
-                              "why": "resposta simulada — toda foto sem rótulo "
-                                     "recebe este mesmo nome"})
+                              "seen": "nothing: a simulated answer, no model looked",
+                              "room": _stand_in_slug(vocab),
+                              "why": "a simulated answer — every unlabelled photo "
+                                     "gets this same name"})
         except VisionError as e:
             return key, None, str(e)
-        slug = _valid_slug(data["ambiente"], vocab)
+        slug = _valid_slug(data["room"], vocab)
         if slug is None:
-            return key, None, (f"model answered `{str(data['ambiente'])[:24]}`, "
+            return key, None, (f"model answered `{str(data['room'])[:24]}`, "
                                "which is not in ROOMS.md")
         # `why` ties the evidence to the name and is what the contact sheet shows;
-        # `vejo` is the bare list of fixtures, and stands in when the model skipped
+        # `seen` is the bare list of fixtures, and stands in when the model skipped
         # the sentence. Between them the reviewer can see *why* a photograph was
         # filed where it was, which is how a wrong answer becomes visible.
         why = str(data.get("why", "") or "").strip()
-        return key, slug, why or str(data.get("vejo", "") or "").strip()
+        return key, slug, why or str(data.get("seen", "") or "").strip()
 
     with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
         for key, slug, text in pool.map(name_one, scenes):
@@ -640,31 +640,31 @@ def _confirm_one(out: Classification, label, mapped: str, scenes: "list", vocab,
                           parse=parse_classification,
                           temperature=CLASSIFY_TEMPERATURE,
                           # Faked: the photographer was right, and nothing strays.
-                          fake=lambda: {"ambiente": mapped, "corrigido": False,
-                                        "estranhos": []})
+                          fake=lambda: {"room": mapped, "corrected": False,
+                                        "strangers": []})
         except VisionError as e:
             out.error = str(e)
             break
         out.calls += 1
 
-        slug = _valid_slug(data["ambiente"], vocab)
+        slug = _valid_slug(data["room"], vocab)
         if slug is None:
-            out.note = (f"model answered `{str(data['ambiente'])[:24]}`, which is not "
+            out.note = (f"model answered `{str(data['room'])[:24]}`, which is not "
                         "in ROOMS.md — ignored")
             continue
         votes.append(slug)
         # Kept per slug, not per call, so the sentence that survives is the one
         # that argued for the answer that won rather than whichever batch was last.
-        reasons.setdefault(slug, str(data.get("porque", "") or "").strip())
+        reasons.setdefault(slug, str(data.get("why", "") or "").strip())
 
-        listed = data.get("estranhos")
+        listed = data.get("strangers")
         listed = listed if isinstance(listed, list) else []
         keep: "dict[str, tuple[str, str]]" = {}
         for item in listed:
             if not isinstance(item, dict):
                 continue
             key = match_file(str(item.get("file", "")), candidates)
-            item_slug = _valid_slug(str(item.get("ambiente", "")), vocab)
+            item_slug = _valid_slug(str(item.get("room", "")), vocab)
             if not key or not item_slug:
                 continue
             # Only the ones that disagree with the room are news — a model that
@@ -675,7 +675,7 @@ def _confirm_one(out: Classification, label, mapped: str, scenes: "list", vocab,
 
         # A stray is one image out of step with its neighbours. When most of a
         # batch disagrees, the model has not found strays — it has disagreed with
-        # the premise, and its own `ambiente` already said so. Acting on it would
+        # the premise, and its own `room` already said so. Acting on it would
         # shatter one room into several of one photograph. Counted after filtering,
         # because before it the number is inflated by entries that turn out to
         # agree with the room after all.
@@ -742,13 +742,13 @@ def build_split_prompt(ambiente: str, scenes: "list") -> str:
 
 
 def parse_split(text: str) -> dict:
-    """The split answer: a JSON object carrying a `comodos` list of lists."""
+    """The split answer: a JSON object carrying a `rooms` list of lists."""
     data = extract_json(text)
-    rooms = data.get("comodos")
+    rooms = data.get("rooms")
     if not isinstance(rooms, list) or not rooms:
-        raise VisionError(f"answer has no 'comodos' list: {list(data)[:6]}")
+        raise VisionError(f"answer has no 'rooms' list: {list(data)[:6]}")
     if not all(isinstance(r, list) for r in rooms):
-        raise VisionError("'comodos' is not a list of lists")
+        raise VisionError("'rooms' is not a list of lists")
     return data
 
 
@@ -782,8 +782,8 @@ def split_rooms(ambiente: str, scenes: "list", cache: dict, split_prompt: str,
                       model=model, parse=parse_split,
                       temperature=CLASSIFY_TEMPERATURE,
                       # Faked: one room, every file in it — the usual answer.
-                      fake=lambda: {"comodos": [[s.lead.path.name
-                                                 for s in scenes]]})
+                      fake=lambda: {"rooms": [[s.lead.path.name
+                                               for s in scenes]]})
     except VisionError as e:
         out.error = str(e)
         out.seconds = time.time() - t0
@@ -792,7 +792,7 @@ def split_rooms(ambiente: str, scenes: "list", cache: dict, split_prompt: str,
 
     rooms: "list[list]" = []
     claimed: set = set()
-    for group in data["comodos"]:
+    for group in data["rooms"]:
         room = []
         for claim in group:
             key = match_file(str(claim), by_name)
@@ -819,7 +819,7 @@ def split_rooms(ambiente: str, scenes: "list", cache: dict, split_prompt: str,
     # photographs of, and it should be the `_01`.
     rooms.sort(key=lambda r: (-len(r), min(s.lead.path.name for s in r)))
     out.rooms = rooms
-    out.porque = str(data.get("porque", "") or "").strip() if len(rooms) > 1 else ""
+    out.porque = str(data.get("why", "") or "").strip() if len(rooms) > 1 else ""
     if len(rooms) > 1:
         out.note = (f"{len(rooms)} rooms: "
                     + " · ".join(f"{len(r)} photo(s)" for r in out.rooms))
@@ -922,10 +922,10 @@ def _one_call(room: str, scenes: "list", slots: int, rules,
                      fake=lambda: {
                          "picks": [{"file": s.lead.path.name, "rank": n,
                                     "purpose": 7, "staging": 7,
-                                    "reason": "escolha simulada: está entre as "
-                                              "primeiras oferecidas"}
+                                    "reason": "a simulated pick: it is among the "
+                                              "first offered"}
                                    for n, s in enumerate(scenes[:slots], 1)],
-                         "rejected": [], "nao_pertence": []})
+                         "rejected": [], "not_this_room": []})
 
     chosen = []
     for entry in data.get("picks", []):
@@ -960,7 +960,7 @@ def _one_call(room: str, scenes: "list", slots: int, rules,
     # misclassified photograph arrived on the contact sheet with a confident
     # caption agreeing with the mistake. Measured on `WC-00284`: a terrace filed
     # under KITCHEN was praised for "destacando a geladeira".
-    for entry in data.get("nao_pertence", []) or []:
+    for entry in data.get("not_this_room", []) or []:
         if not isinstance(entry, dict):
             continue
         key = match_file(str(entry.get("file", "")), by_name)

@@ -100,7 +100,7 @@ MAX_BRACKET_SIZE = 9
 # swallowing the second, and this is a two-point margin on eighteen photographs —
 # noise, not a signal. A hash cannot tell "same corner twice" from "the other end
 # of the same room"; that judgement needs eyes, and it is made where it belongs,
-# by the ranking pass in `RULES.md` under the `quase repetida` rejection.
+# by the ranking pass in `RULES.md` under the `near repeat` rejection.
 PHASH_MAX_DISTANCE = 12
 
 # Geometry thresholds, the room quota, and the vision prompt all live in
@@ -2698,7 +2698,7 @@ def run_vision(job: Path, groups: "list[RoomGroup]", rules: Rules,
         for r in v.rejected:
             r["scene"].rejected_why = r["why"]
         for r in v.not_room:
-            r["scene"].not_this_room = r["why"] or "não parece ser deste ambiente"
+            r["scene"].not_this_room = r["why"] or "does not look like this room"
 
     picked = sum(1 for g in groups for c in g.clusters for s in c if s.chosen)
     calls = sum(v.calls for v in verdicts.values())

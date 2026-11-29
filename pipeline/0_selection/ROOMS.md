@@ -158,23 +158,23 @@ unknown is fixed by a person in a few seconds; a confident wrong answer is not.
 Answer with a single JSON object and nothing else — no prose before or after, no
 markdown fence:
 
-{"ambiente": "<a name from the list>",
- "corrigido": true|false,
- "porque": "<one short sentence, only when corrigido is true>",
- "estranhos": [{"file": "<exact filename>", "ambiente": "<a name from the list>",
+{"room": "<a name from the list>",
+ "corrected": true|false,
+ "why": "<one short sentence, only when corrected is true>",
+ "strangers": [{"file": "<exact filename>", "room": "<a name from the list>",
                 "why": "<short reason>"}]}
 
-- `ambiente` must be copied exactly from the list of names you are given. Do not
+- `room` must be copied exactly from the list of names you are given. Do not
   invent one, translate it, or change its spelling or case.
-- `corrigido` is `true` only when your answer differs from the name the
-  photographer's label was mapped to. Leave `porque` out when it is `false`.
-- `estranhos` is only for images that show a *different room* from the rest of the
+- `corrected` is `true` only when your answer differs from the name the
+  photographer's label was mapped to. Leave `why` out when it is `false`.
+- `strangers` is only for images that show a *different room* from the rest of the
   set. It is not for images you think are badly shot — that is a different
   question, asked elsewhere. Return an empty list when they all belong together.
 
-`porque` and `why` must be written **in Brazilian Portuguese**, because they are
-read by the person reviewing the shoot. Say what you saw: "tem box com chuveiro,
-então é banheiro completo", not "classificação corrigida".
+`why` and `strangers[].why` must be written **in English**, because they are
+read by the person reviewing the shoot. Say what you saw: "it has a shower box,
+so it is a full bathroom", not "classification corrected".
 
 ===== NAME PROMPT — everything below IS sent to the model =====
 
@@ -227,16 +227,16 @@ not say.
 Answer with a single JSON object and nothing else — no prose before or after, no
 markdown fence:
 
-{"vejo": "<the fixed things you can see, a short list>",
- "ambiente": "<a name from the list>",
+{"seen": "<the fixed things you can see, a short list>",
+ "room": "<a name from the list>",
  "why": "<one short sentence tying what you saw to the name>"}
 
-- `ambiente` must be copied exactly from the list of names you are given. Do not
+- `room` must be copied exactly from the list of names you are given. Do not
   invent one, translate it, or change its spelling or case.
-- `vejo` and `why` must be written **in Brazilian Portuguese**, because they are
+- `seen` and `why` must be written **in English**, because they are
   read by the person reviewing the shoot, and they must describe **this**
-  photograph. Say what is actually in this frame: "cama de casal, criado-mudo e
-  janela para o mar", not a generic sentence that would fit any room of that kind.
+  photograph. Say what is actually in this frame: "double bed, bedside table and
+  a window onto the sea", not a generic sentence that would fit any room of that kind.
 
 ===== SPLIT PROMPT — everything below IS sent to the model =====
 
@@ -266,18 +266,18 @@ looking at. The two mistakes do not cost the same.
 Answer with a single JSON object and nothing else — no prose before or after, no
 markdown fence:
 
-{"comodos": [["<exact filename>", "<exact filename>"], ["<exact filename>"]],
- "porque": "<one short sentence, only when there is more than one room>"}
+{"rooms": [["<exact filename>", "<exact filename>"], ["<exact filename>"]],
+ "why": "<one short sentence, only when there is more than one room>"}
 
-- `comodos` is a list of rooms, each a list of filenames. **Every filename you were
+- `rooms` is a list of rooms, each a list of filenames. **Every filename you were
   shown must appear exactly once**, across all the lists.
 - Put the room you believe was photographed first at the front — usually the one
   with the most photographs, or the largest.
 - One room is a perfectly good answer, and the usual one: return a single list
-  holding every file and leave `porque` out.
-- `porque` must be written **in Brazilian Portuguese** and must say what told them
-  apart: "camas diferentes e a janela do segundo dá para os fundos", not "são
-  ambientes distintos".
+  holding every file and leave `why` out.
+- `why` must be written **in English** and must say what told them
+  apart: "different beds, and the second one's window looks onto the back", not
+  "they are distinct rooms".
 
 ===== END OF AMBIENTES — everything below is NOT used by any script =====
 
