@@ -49,14 +49,16 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "_config"))
 import ambientes  # noqa: E402
+import fal  # noqa: E402
 import gate  # noqa: E402
 import ingest  # noqa: E402
 import paths  # noqa: E402
 import serve  # noqa: E402
 from ambientes import fold  # noqa: E402 — one owner for accent-insensitive keys
 
-SELECTION_DIR = Path(__file__).resolve().parent
-ROOT = SELECTION_DIR.parent
+# Where the shoots are, which is not always where this script is — see
+# `paths.py`, "Two roots". The script's own folder is `paths.SELECTION_CODE_DIR`.
+SELECTION_DIR = paths.SELECTION_DIR
 
 PHOTO_EXTS = ingest.RAW_EXTS | {
     ".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff", ".heic", ".heif"}
@@ -135,7 +137,7 @@ NUMBERED_FOLDER_RE = re.compile(r"^(?P<order>\d{1,2})_(?P<name>.+)$")
 # exactly what `enhance.py` does with `PROMPT.md`. Nothing below is duplicated in
 # code: if the file is missing or malformed the run stops, rather than quietly
 # falling back to constants that would then disagree with the documentation.
-RULES_PATH = ROOT / "_config" / "Seletor" / "RULES.md"
+RULES_PATH = paths.SELETOR_DIR / "RULES.md"
 PROMPT_START = "===== VISION PROMPT"
 PROMPT_END = "===== END OF RULES"
 
@@ -230,15 +232,21 @@ def load_rules(path: "Path | None" = None) -> Rules:
                          "and the vision prompt all live there")
     raw = path.read_text(encoding="utf-8")
 
-    if PROMPT_START not in raw or PROMPT_END not in raw:
+    # A marker counts only where it begins its own line, the way `ambientes.py`
+    # finds its own. The notes at the foot of RULES.md name both markers in
+    # backticks, so a plain `in` was still satisfied after a marker line had
+    # been deleted — by the prose — and the cut then landed inside those notes.
+    start = re.search(rf"^{re.escape(PROMPT_START)}.*\n", raw, re.M)
+    end = start and re.compile(rf"^{re.escape(PROMPT_END)}", re.M).search(
+        raw, start.end())
+    if not start or not end:
         raise RulesError(
             f"{rel(path)} is missing its `{PROMPT_START}` / `{PROMPT_END}` marker "
             "lines. Without them the documentation below them would be sent to the "
             "vision model as part of the prompt. Put them back before running.")
     # Everything strictly between the two marker *lines*, dropping the remainder
     # of the start marker's own line.
-    after = raw.split(PROMPT_START, 1)[1]
-    prompt = after.split("\n", 1)[1].split(PROMPT_END, 1)[0].strip()
+    prompt = raw[start.end():end.start()].strip()
     if len(prompt) < 200:
         raise RulesError(f"{rel(path)} has only {len(prompt)} characters of vision "
                          "prompt between the markers — that looks like a bad edit, "
@@ -437,8 +445,10 @@ class Scene:
 
 
 def rel(p: Path) -> str:
+    if paths.is_data(p):                # never shortened — see `paths.is_data`
+        return str(p)
     try:
-        return str(p.relative_to(ROOT))
+        return str(p.relative_to(paths.CODE_ROOT))
     except ValueError:
         return str(p)
 
@@ -1231,7 +1241,7 @@ def write_contact_sheet(job: Path, groups: "list[RoomGroup]", prof: Profile,
     # version of it beside the page. `--page-only` is what keeps a double-click
     # free: without it a reopen would ask the model about every photograph again,
     # one paid call each. See `gate.serve_note`.
-    reopen = paths.cmd(SELECTION_DIR / "cull.py", rel(job), "--page-only")
+    reopen = paths.cmd(paths.SELECTION_CODE_DIR / "cull.py", rel(job), "--page-only")
     gate.write_launcher(job, reopen)
 
     dest = job / gate.PAGES["selection"]
@@ -1703,7 +1713,8 @@ function srvSummary(name) {{
 def find_shoot(arg: str) -> Path:
     job = Path(arg)
     if not job.is_absolute():
-        job = (ROOT / arg) if (ROOT / arg).exists() else (SELECTION_DIR / arg)
+        job = (paths.DATA_ROOT / arg) if (paths.DATA_ROOT / arg).exists() \
+            else (SELECTION_DIR / arg)
     if not job.is_dir():
         sys.exit(f"error: no such shoot folder: {arg}")
     if not (job / "source").is_dir():
@@ -2269,10 +2280,6 @@ def classify_rooms(job: Path, groups: "list[RoomGroup]",
     """
     import vision as vision_mod
 
-    from dotenv import load_dotenv
-    load_dotenv(ROOT / "_config" / ".env")
-    import os
-
     settled, todo = [], []
     for g in groups:
         frames = [f for c in g.clusters for s in c for f in s.frames]
@@ -2289,7 +2296,7 @@ def classify_rooms(job: Path, groups: "list[RoomGroup]",
     for g, row in settled:
         _apply_ambiente(g, row.ambiente, "manual", visto=row.visto)
 
-    if not os.environ.get("FAL_KEY"):
+    if not fal.ready():
         print("\nambientes   not verified — FAL_KEY is not set (see _config/.env), so "
               "the\n            room names are the filenames' word, unchecked")
         return False, ("The room names were <b>not verified against the pictures</b> — "
@@ -2472,10 +2479,7 @@ def split_ambientes(scenes: "list[Scene]", vocab: "ambientes.Vocabulary",
     """
     import vision as vision_mod
 
-    from dotenv import load_dotenv
-    load_dotenv(ROOT / "_config" / ".env")
-    import os
-    if not os.environ.get("FAL_KEY"):
+    if not fal.ready():
         return ""
 
     # Grouped by area as well as ambiente: two wings of a property can each hold a
@@ -2579,10 +2583,7 @@ def run_vision(job: Path, groups: "list[RoomGroup]", rules: Rules,
     """
     import vision as vision_mod
 
-    from dotenv import load_dotenv
-    load_dotenv(ROOT / "_config" / ".env")
-    import os
-    if not os.environ.get("FAL_KEY"):
+    if not fal.ready():
         print("\nvision      skipped — FAL_KEY is not set (see _config/.env)")
         return ("The vision pass was skipped because <code>FAL_KEY</code> is not set, "
                 "so nothing is pre-ticked.")

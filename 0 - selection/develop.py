@@ -74,7 +74,6 @@ import paths  # noqa: E402
 import stage  # noqa: E402
 
 SELECTION_DIR = paths.SELECTION_DIR
-ROOT = paths.ROOT
 
 # Where the developed picks land, as a whole job. This is the moment the shoot
 # name and a fresh job number are in the same process, which is why the number
@@ -114,8 +113,10 @@ class DevelopError(Exception):
 
 
 def rel(p: Path) -> str:
+    if paths.is_data(p):                # never shortened — see `paths.is_data`
+        return str(p)
     try:
-        return str(p.relative_to(ROOT))
+        return str(p.relative_to(paths.CODE_ROOT))
     except ValueError:
         return str(p)
 
@@ -475,7 +476,8 @@ def main() -> None:
 
     shoot = Path(args.shoot)
     if not shoot.is_absolute():
-        shoot = (ROOT / args.shoot) if (ROOT / args.shoot).exists() \
+        shoot = (paths.DATA_ROOT / args.shoot) \
+            if (paths.DATA_ROOT / args.shoot).exists() \
             else (SELECTION_DIR / args.shoot)
     if not shoot.is_dir():
         sys.exit(f"error: no such shoot folder: {args.shoot}")
@@ -624,7 +626,7 @@ def main() -> None:
     print(f"\n{out_dir.name} está pronto em {rel(out_dir)} — estes "
           f"{tally['ok']} nome(s) são finais e\nnada mais renomeia: `enhance.py` "
           "só acrescenta `_edit`, `marca.py` só `_final`.\n")
-    print("  " + paths.cmd(EDIT_DIR / "batch.py"))
+    print("  " + paths.cmd(paths.EDIT_CODE_DIR / "batch.py"))
 
 
 if __name__ == "__main__":

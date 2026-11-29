@@ -29,7 +29,7 @@ def enhance_dry_run_branch(payload, emit, json):
     """Verbatim body of the `if dry_run:` block that used to sit inside
     enhance.py's run(), right after the gpt-image / nano-banana payload
     dict was assembled. `payload` did not yet have `image_urls` — that key
-    was only added right before `fal_client.subscribe`, once an upload had
+    was only added right before the request was submitted, once an upload had
     actually happened — so the dry run stood in a placeholder to show the
     request's shape without spending anything on an upload.
     """

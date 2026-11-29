@@ -211,7 +211,7 @@ class Session:
         argv = [str(paths.VENV_PY_ABS), str(action.script), *action.args]
         try:
             run.proc = subprocess.Popen(
-                argv, cwd=str(paths.ROOT), env=env, text=True, bufsize=1,
+                argv, cwd=str(paths.CODE_ROOT), env=env, text=True, bufsize=1,
                 encoding="utf-8", errors="replace",
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                 start_new_session=True)

@@ -62,10 +62,10 @@ from pathlib import Path
 
 from PIL import Image
 
-import ambientes
-
-SELECTION_DIR = Path(__file__).resolve().parent
-ROOT = SELECTION_DIR.parent
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "_config"))
+import ambientes  # noqa: E402
+import fal  # noqa: E402  — the only door to fal.ai; this file never opens another
+import paths  # noqa: E402
 
 # The one name this file needs from the vocabulary, and it must be *the* one: an
 # unknown that does not match `AMBIENTES.md`'s row is not a valid answer anywhere
@@ -217,26 +217,23 @@ def upload_for_vision(proxy: Path, cache: dict) -> str:
     if key in cache:
         return cache[key]
 
-    import fal_client
-
     with Image.open(proxy) as im:
         small = im.convert("RGB")
         small.thumbnail((VISION_LONG_EDGE, VISION_LONG_EDGE), Image.LANCZOS)
         buf = BytesIO()
         small.save(buf, "JPEG", quality=VISION_JPEG_QUALITY)
 
-    last = None
-    for attempt in range(1, 4):
-        try:
-            url = fal_client.upload(buf.getvalue(), "image/jpeg",
-                                    file_name=ascii_name(proxy.name))
-            cache[key] = url
-            return url
-        except Exception as e:                   # noqa: BLE001 — retry any transport failure
-            last = e
-            if attempt < 3:
-                time.sleep(2 * attempt)
-    raise VisionError(f"could not upload {proxy.name}: {type(last).__name__}: {last}")
+    # `fal.upload` makes the three attempts this function used to make itself,
+    # with the same pauses between them. Its error wraps the last transport
+    # failure, which is the one worth naming here.
+    try:
+        url = fal.upload(buf.getvalue(), "image/jpeg",
+                         file_name=ascii_name(proxy.name))
+    except fal.EnhanceError as e:
+        last = e.__cause__ or e
+        raise VisionError(f"could not upload {proxy.name}: {type(last).__name__}: {last}")
+    cache[key] = url
+    return url
 
 
 # --------------------------------------------------------------------- the ask
@@ -352,16 +349,40 @@ def parse_classification(text: str) -> dict:
     return data
 
 
+def as_a_model_would(answer: dict) -> str:
+    """A stand-in answer, written out the way the endpoint hands one back.
+
+    Text, not an object — and inside a markdown fence, the wrapping
+    `extract_json` exists to take off. So a faked answer takes the same road as
+    a real one: through `extract_json`, then through the caller's own parser,
+    with every key name those insist on still insisted on.
+    """
+    return "```json\n" + json.dumps(answer, ensure_ascii=False, indent=1) + "\n```"
+
+
 def ask(prompt: str, system_prompt: str, urls: "list[str]",
         model: str = VISION_MODEL, parse=parse_answer,
-        temperature: float = TEMPERATURE) -> "tuple[dict, str]":
+        temperature: float = TEMPERATURE, fake=None) -> "tuple[dict, str]":
     """One call. Returns (parsed, raw). Retries once on an unparseable answer.
 
     `parse` is what decides whether the answer is usable, so the retry — which is
     the only reason this loop exists — covers the shape of the answer and not just
     its syntax. Both askers in this file share it.
+
+    `fake` is the caller's stand-in for the model: a function returning the
+    object a model would plausibly answer *for this input*. Only the caller can
+    write it, because only the caller knows what was asked — which files were
+    shown, which label is being confirmed. It is called under `PE_FAKE` and never
+    otherwise, in place of fal.ai; what it returns is serialised by
+    `as_a_model_would` and handed to `parse` like any answer. A caller that
+    supplies none cannot run faked, and says so rather than guessing a shape.
     """
-    import fal_client
+    canned = None
+    if paths.fake():
+        if fake is None:
+            raise RuntimeError("vision.ask() was called under PE_FAKE without a "
+                               "`fake` answer — every caller has to supply one")
+        canned = as_a_model_would(fake())
 
     last = None
     for attempt in range(1, PARSE_ATTEMPTS + 1):
@@ -369,18 +390,21 @@ def ask(prompt: str, system_prompt: str, urls: "list[str]",
             prompt + "\n\nYour previous answer could not be parsed. Reply with "
             "ONLY the JSON object — no explanation, no markdown fence, nothing "
             "before the opening brace or after the closing brace.")
-        try:
-            result = fal_client.subscribe(VISION_ENDPOINT, arguments={
-                "prompt": ask_text,
-                "system_prompt": system_prompt,
-                "image_urls": urls,
-                "model": model,
-                "temperature": temperature,
-                "max_tokens": MAX_TOKENS,
-                "priority": "throughput",
-            }, with_logs=False)
-        except Exception as e:                   # noqa: BLE001 — transport, quota, anything
-            raise VisionError(f"{type(e).__name__}: {e}")
+        if canned is not None:
+            result = {"output": canned}
+        else:
+            try:
+                result = fal.subscribe(VISION_ENDPOINT, arguments={
+                    "prompt": ask_text,
+                    "system_prompt": system_prompt,
+                    "image_urls": urls,
+                    "model": model,
+                    "temperature": temperature,
+                    "max_tokens": MAX_TOKENS,
+                    "priority": "throughput",
+                }, with_logs=False)
+            except Exception as e:               # noqa: BLE001 — transport, quota, anything
+                raise VisionError(f"{type(e).__name__}: {e}")
         raw = (result or {}).get("output") or ""
         try:
             return parse(raw), raw
@@ -481,6 +505,17 @@ def _valid_slug(claimed: str, vocab) -> "str | None":
     return None
 
 
+def _stand_in_slug(vocab) -> str:
+    """The one name the stand-in model gives a photograph it cannot see.
+
+    The first row of the vocabulary that is a real room. Read from the table
+    rather than typed here, so it is a valid answer whatever that table holds;
+    and never the unknown, which would send every faked run down the "could not
+    be named" branch instead of the one that files a photograph under a room.
+    """
+    return next((s for s in vocab.order if s != UNKNOWN_SLUG), UNKNOWN_SLUG)
+
+
 def classify(label: "str | None", mapped: "str | None", scenes: "list", vocab,
              cache: dict, model: str = CLASSIFY_MODEL,
              workers: int = 4) -> Classification:
@@ -536,7 +571,13 @@ def _name_each(out: Classification, label, mapped, scenes: "list", vocab,
             url = upload_for_vision(scene.lead.proxy, cache)
             data, _ = ask(build_name_prompt(scene, vocab), vocab.name_prompt,
                           [url], model=model, parse=parse_classification,
-                          temperature=CLASSIFY_TEMPERATURE)
+                          temperature=CLASSIFY_TEMPERATURE,
+                          # Faked: one fixed, valid name for every photograph.
+                          fake=lambda: {
+                              "vejo": "nada: resposta simulada, nenhum modelo olhou",
+                              "ambiente": _stand_in_slug(vocab),
+                              "why": "resposta simulada — toda foto sem rótulo "
+                                     "recebe este mesmo nome"})
         except VisionError as e:
             return key, None, str(e)
         slug = _valid_slug(data["ambiente"], vocab)
@@ -597,7 +638,10 @@ def _confirm_one(out: Classification, label, mapped: str, scenes: "list", vocab,
             data, _ = ask(build_confirm_prompt(label, mapped, batch, vocab),
                           vocab.confirm_prompt, urls, model=model,
                           parse=parse_classification,
-                          temperature=CLASSIFY_TEMPERATURE)
+                          temperature=CLASSIFY_TEMPERATURE,
+                          # Faked: the photographer was right, and nothing strays.
+                          fake=lambda: {"ambiente": mapped, "corrigido": False,
+                                        "estranhos": []})
         except VisionError as e:
             out.error = str(e)
             break
@@ -736,7 +780,10 @@ def split_rooms(ambiente: str, scenes: "list", cache: dict, split_prompt: str,
         urls = [upload_for_vision(s.lead.proxy, cache) for s in scenes]
         data, _ = ask(build_split_prompt(ambiente, scenes), split_prompt, urls,
                       model=model, parse=parse_split,
-                      temperature=CLASSIFY_TEMPERATURE)
+                      temperature=CLASSIFY_TEMPERATURE,
+                      # Faked: one room, every file in it — the usual answer.
+                      fake=lambda: {"comodos": [[s.lead.path.name
+                                                 for s in scenes]]})
     except VisionError as e:
         out.error = str(e)
         out.seconds = time.time() - t0
@@ -870,7 +917,15 @@ def _one_call(room: str, scenes: "list", slots: int, rules,
     by_name = {fold(s.lead.path.name): s for s in scenes}
     urls = [upload_for_vision(s.lead.proxy, url_cache) for s in scenes]
     data, _raw = ask(build_prompt(room, slots, scenes, rules),
-                     rules.vision_prompt, urls, model)
+                     rules.vision_prompt, urls, model,
+                     # Faked: the first files offered, as many as there are slots.
+                     fake=lambda: {
+                         "picks": [{"file": s.lead.path.name, "rank": n,
+                                    "purpose": 7, "staging": 7,
+                                    "reason": "escolha simulada: está entre as "
+                                              "primeiras oferecidas"}
+                                   for n, s in enumerate(scenes[:slots], 1)],
+                         "rejected": [], "nao_pertence": []})
 
     chosen = []
     for entry in data.get("picks", []):
@@ -935,7 +990,7 @@ def main() -> None:
     ap.add_argument("--model", default=VISION_MODEL)
     args = ap.parse_args()
 
-    sys.path.insert(0, str(SELECTION_DIR))
+    sys.path.insert(0, str(paths.SELECTION_CODE_DIR))
     import cull                                  # noqa: E402 — needs sys.path first
 
     rules = cull.load_rules()
@@ -973,10 +1028,7 @@ def main() -> None:
     print(f"slots       {slots}")
     print(f"model       {args.model}")
 
-    from dotenv import load_dotenv
-    load_dotenv(ROOT / "_config" / ".env")
-    import os
-    if not os.environ.get("FAL_KEY"):
+    if not fal.ready():
         sys.exit("error: FAL_KEY is not set. Put it in _config/.env.")
 
     v = choose(g.room, leads, slots, rules, {}, args.model)

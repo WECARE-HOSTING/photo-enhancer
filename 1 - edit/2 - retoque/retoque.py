@@ -60,8 +60,11 @@ import stage  # noqa: E402
 
 from PIL import Image  # noqa: E402
 
-PROMPT_PATH = HERE / "PROMPT.md"
+PROMPT_PATH = paths.RETOQUE_DIR / "PROMPT.md"
+# Only where it begins its own line — the notes below it name it in backticks,
+# and a mention is not the marker. Same guard as `1 - edicao/enhance.py`.
 PROMPT_END_MARKER = "===== END OF PROMPT"
+PROMPT_END_RE = re.compile(rf"^{re.escape(PROMPT_END_MARKER)}", re.M)
 
 DEFAULT_MODEL = fal.DEFAULT_MODEL
 EnhanceError = fal.EnhanceError
@@ -159,11 +162,12 @@ def load_frame() -> "tuple[str, str]":
     if not PROMPT_PATH.exists():
         fail(f"no prompt file at {PROMPT_PATH}")
     raw = PROMPT_PATH.read_text(encoding="utf-8")
-    if PROMPT_END_MARKER not in raw:
+    marker = PROMPT_END_RE.search(raw)
+    if not marker:
         fail(f"2 - retoque/PROMPT.md is missing its '{PROMPT_END_MARKER}' marker "
              "line. Without it these notes would be sent to the model as prompt "
              "text. Put the marker back before running.")
-    frame = raw.split(PROMPT_END_MARKER, 1)[0].strip()
+    frame = raw[:marker.start()].strip()
     if not frame:
         fail("2 - retoque/PROMPT.md has nothing above its marker. The model needs "
              "at least one sentence saying which image is which.")
@@ -250,7 +254,6 @@ def run(source: Path, edit: Path, instruction: str,
     emit(setting_line)
 
     fal.require_key()
-    import fal_client
 
     t = time.time()
     edit_url = fal.upload(upload_bytes, mime_type, file_name="edit.jpg")
@@ -265,7 +268,7 @@ def run(source: Path, edit: Path, instruction: str,
 
     t = time.time()
     try:
-        result = fal_client.subscribe(model, arguments=payload, with_logs=False)
+        result = fal.subscribe(model, arguments=payload, with_logs=False)
     except Exception as e:              # noqa: BLE001 — the request left; it may have billed
         fail(f"{type(e).__name__}: {e}", phase="after")
     t_generate = time.time() - t
@@ -354,7 +357,7 @@ def main() -> None:
 
     source = Path(args.photo)
     if not source.is_absolute():
-        source = (paths.ROOT / source).resolve()
+        source = (paths.DATA_ROOT / source).resolve()
     edit = stage.result_of(source.parent, source, "_edit")
     if edit is None:
         sys.exit(f"error: {source.name} has no `_edit.jpg` to retouch — "

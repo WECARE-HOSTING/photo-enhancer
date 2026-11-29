@@ -64,6 +64,7 @@ import html
 import json
 import os
 import re
+import shlex
 import sys
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -920,7 +921,20 @@ def launcher_body(command: str) -> str:
     `exec` makes Python *be* the process, so the Terminal's Ctrl-C lands straight
     in `serve_forever()`'s KeyboardInterrupt with no shell left over to confuse
     the exit code.
+
+    **With the photographs under `PE_ROOT`, "up three" is the wrong folder** — it
+    lands on the data root, which has no python in it. There the project root is
+    written into the file instead, and `PE_ROOT` is exported for the command: a
+    double-click starts from Finder's environment, not from the shell that wrote
+    this, and without it the page would reopen on whatever data root the
+    project has by default. Nothing is lost by baking the paths in that case —
+    a launcher that sits outside the project could never have derived them.
     """
+    if paths.DATA_ROOT == paths.CODE_ROOT:
+        go_home = 'cd "${0:A:h:h:h}" || exit 1'
+    else:
+        go_home = (f"cd {shlex.quote(str(paths.CODE_ROOT))} || exit 1\n"
+                   f"export PE_ROOT={shlex.quote(str(paths.DATA_ROOT))}")
     return f"""#!/bin/zsh
 # {LAUNCHER} — escrito ao lado da página de revisão, toda vez que ela é escrita.
 # Duplo clique no Finder: abre um Terminal na raiz do projeto, redesenha esta
@@ -928,7 +942,7 @@ def launcher_body(command: str) -> str:
 # que faz os botões de um clique dela funcionarem. Ctrl-C ali encerra.
 #
 # Gerado. Qualquer edição aqui se perde na próxima vez.
-cd "${{0:A:h:h:h}}" || exit 1
+{go_home}
 if [ ! -x "{paths.VENV_PY}" ]; then
   cat >&2 <<'ABRIR-FIM'
 error: este atalho não achou o python do projeto a partir da pasta acima.

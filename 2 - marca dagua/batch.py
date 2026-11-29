@@ -48,7 +48,7 @@ import stage  # noqa: E402
 
 # originais/ has to be assembled before the job moves, and the code that knows
 # how lives with the archive. Through paths.py like every other stage path.
-sys.path.insert(0, str(paths.COMPLETED_DIR))
+sys.path.insert(0, str(paths.COMPLETED_CODE_DIR))
 import archive  # noqa: E402
 
 SUFFIX = marca.SUFFIX          # "_final"

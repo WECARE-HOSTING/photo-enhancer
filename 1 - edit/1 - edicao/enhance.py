@@ -51,11 +51,17 @@ import paths  # noqa: E402
 
 from PIL import Image  # noqa: E402
 
-PROMPT_PATH = HERE / "PROMPT.md"
+PROMPT_PATH = paths.EDICAO_DIR / "PROMPT.md"
 
 # Everything in PROMPT.md from this marker onward is reference documentation
 # (the fal.ai request settings table) — not sent to the model as prompt text.
+#
+# It counts only where it begins its own line. Those notes name the marker in
+# backticks, so a plain `in` was still satisfied once the marker line itself was
+# gone — by the prose — and everything above that mention, notes included, went
+# to the model as prompt.
 PROMPT_END_MARKER = "===== END OF PROMPT"
+PROMPT_END_RE = re.compile(rf"^{re.escape(PROMPT_END_MARKER)}", re.M)
 
 # Re-exported so `batch.py` can keep saying `enhance.DEFAULT_MODEL` and
 # `enhance.EnhanceError` without knowing where the plumbing moved to.
@@ -81,11 +87,12 @@ def load_prompt() -> "tuple[str, str]":
     if not PROMPT_PATH.exists():
         fail(f"no prompt file at {PROMPT_PATH}")
     raw = PROMPT_PATH.read_text(encoding="utf-8")
-    if PROMPT_END_MARKER not in raw:
+    marker = PROMPT_END_RE.search(raw)
+    if not marker:
         fail(f"PROMPT.md is missing its '{PROMPT_END_MARKER}' marker line. "
              "Without it the fal.ai settings table would be sent to the model "
              "as prompt text. Put the marker back before running.")
-    prompt = raw.split(PROMPT_END_MARKER, 1)[0].strip()
+    prompt = raw[:marker.start()].strip()
     if len(prompt) < 100:
         fail(f"PROMPT.md has only {len(prompt)} chars of prompt above the "
              "marker — that looks like a bad edit, not a prompt.")
@@ -216,7 +223,7 @@ def run(photo: Path, model: str = DEFAULT_MODEL,
     """
     t_start = time.time()
     if not photo.is_absolute():
-        photo = (paths.ROOT / photo).resolve()
+        photo = (paths.DATA_ROOT / photo).resolve()
     if not photo.exists():
         fail(f"no such photo: {photo}")
 
@@ -242,7 +249,6 @@ def run(photo: Path, model: str = DEFAULT_MODEL,
     emit(setting_line)
 
     fal.require_key()
-    import fal_client
 
     t = time.time()
     image_url = fal.upload(
@@ -255,7 +261,7 @@ def run(photo: Path, model: str = DEFAULT_MODEL,
 
     t = time.time()
     try:
-        result = fal_client.subscribe(model, arguments=payload, with_logs=False)
+        result = fal.subscribe(model, arguments=payload, with_logs=False)
     except Exception as e:                  # noqa: BLE001 — the request left; it may have billed
         fail(f"{type(e).__name__}: {e}", phase="after")
     t_generate = time.time() - t

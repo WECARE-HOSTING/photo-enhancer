@@ -268,7 +268,7 @@ def approve(job: Path) -> None:
     print(f"aprovado    {job.name} · {len(pairs)} foto(s)")
     stage.advance(job, paths.MARCA_DIR, paths.EDIT_DIR, len(pairs))
     print("\nAgora a marca d'água:\n  "
-          + paths.cmd(paths.MARCA_DIR / "batch.py", "--job", job.name))
+          + paths.cmd(paths.MARCA_CODE_DIR / "batch.py", "--job", job.name))
 
 
 def main() -> None:

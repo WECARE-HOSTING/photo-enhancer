@@ -47,8 +47,8 @@ from pillow_heif import register_heif_opener
 # first Image.open() anywhere in the process.
 register_heif_opener()
 
-SELECTION_DIR = Path(__file__).resolve().parent
-ROOT = SELECTION_DIR.parent
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "_config"))
+import paths  # noqa: E402
 
 # Proxies are for judging, not for output. 1600px is enough to see composition,
 # clutter, and whether a bed is made, and is also plenty for the vision scorer
@@ -166,8 +166,10 @@ class Facts:
 
 
 def rel(p: Path) -> str:
+    if paths.is_data(p):                # never shortened — see `paths.is_data`
+        return str(p)
     try:
-        return str(p.relative_to(ROOT))
+        return str(p.relative_to(paths.CODE_ROOT))
     except ValueError:
         return str(p)
 
@@ -513,7 +515,8 @@ def main() -> None:
 
     photo = Path(args.photo)
     if not photo.is_absolute():
-        photo = (ROOT / photo).resolve() if not photo.exists() else photo.resolve()
+        photo = (paths.DATA_ROOT / photo).resolve() if not photo.exists() \
+            else photo.resolve()
     if not photo.exists():
         sys.exit(f"error: no such file: {photo}")
 

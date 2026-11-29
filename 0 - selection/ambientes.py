@@ -31,9 +31,10 @@ import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 
-SELECTION_DIR = Path(__file__).resolve().parent
-ROOT = SELECTION_DIR.parent
-AMBIENTES_PATH = ROOT / "_config" / "Seletor" / "AMBIENTES.md"
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "_config"))
+import paths  # noqa: E402
+
+AMBIENTES_PATH = paths.SELETOR_DIR / "AMBIENTES.md"
 
 # Three prompts, three questions, three blocks. Each runs from its own marker to
 # the next one in this list; the last runs to PROMPT_END.
@@ -514,7 +515,7 @@ def read_catalog(shoot: Path) -> "dict[str, Row]":
 
 def _rel(p: Path) -> str:
     try:
-        return str(p.relative_to(ROOT))
+        return str(p.relative_to(paths.CODE_ROOT))
     except ValueError:
         return str(p)
 

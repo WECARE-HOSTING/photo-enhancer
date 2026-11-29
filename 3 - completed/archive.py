@@ -74,7 +74,7 @@ def shoot_of(job: Path) -> "Path | None":
         return None
     p = Path(label)
     if not p.is_absolute():
-        p = paths.ROOT / label
+        p = paths.DATA_ROOT / label
     return p if p.is_dir() else None
 
 
@@ -341,7 +341,7 @@ def send_back(name: str) -> None:
     ledger.append(paths.MARCA_DIR, name, "entered", stage.photo_count(dest),
                   f"devolvido de `{paths.rel(paths.COMPLETED_DIR)}`")
     print(f"devolvido   {name} -> {paths.rel(dest)}")
-    print("\n  " + paths.cmd(paths.MARCA_DIR / "batch.py", "--job", name))
+    print("\n  " + paths.cmd(paths.MARCA_CODE_DIR / "batch.py", "--job", name))
 
 
 def purge_source(shoot_arg: str) -> None:
@@ -362,7 +362,7 @@ def purge_source(shoot_arg: str) -> None:
     """
     shoot = Path(shoot_arg)
     if not shoot.is_absolute():
-        shoot = paths.ROOT / shoot_arg
+        shoot = paths.DATA_ROOT / shoot_arg
     if not shoot.is_dir():
         sys.exit(f"error: não há shoot em {shoot_arg}")
 

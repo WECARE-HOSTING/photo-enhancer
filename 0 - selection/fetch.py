@@ -44,13 +44,15 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 
-SELECTION_DIR = Path(__file__).resolve().parent
-ROOT = SELECTION_DIR.parent
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "_config"))
+import paths  # noqa: E402
+
+SELECTION_DIR = paths.SELECTION_DIR
 
 # The drop zone. Put a photographer's folders, zips, or loose files here and run
 # fetch.py with no source argument. Everything inside is treated as one delivery
 # and is *moved* into the shoot, so an empty drop/ means nothing is waiting.
-DROP_DIR = SELECTION_DIR / "drop"
+DROP_DIR = paths.DROP_DIR
 
 # Raw formats worth culling. Anything the camera writes as a negative — rawpy
 # (libraw) reads all of these, and `cull.py` pulls the embedded preview out
@@ -105,8 +107,10 @@ GAP_RUN_ALARM = 12
 
 
 def rel(p: Path) -> str:
+    if paths.is_data(p):                # never shortened — see `paths.is_data`
+        return str(p)
     try:
-        return str(p.relative_to(ROOT))
+        return str(p.relative_to(paths.CODE_ROOT))
     except ValueError:
         return str(p)
 

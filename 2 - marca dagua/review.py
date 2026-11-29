@@ -40,7 +40,7 @@ import paths  # noqa: E402
 # The one stage that imports across a sibling folder, and it goes through
 # paths.py like everything else — a literal "0 - selection" here would be the
 # sixth hardcoded stage path, in the file least likely to be grepped.
-sys.path.insert(0, str(paths.SELECTION_DIR))
+sys.path.insert(0, str(paths.SELECTION_CODE_DIR))
 import ambientes  # noqa: E402  — the single owner of NAME_RE
 
 NAME = "review-marca.html"
