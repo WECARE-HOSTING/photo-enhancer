@@ -327,7 +327,7 @@ def main() -> None:
         sys.exit(f"error: {type(e).__name__}: {e}")
 
     print(f"background  L {f['L']:.3f} · spread {f['std']:.3f}")
-    print(f"contrast    black {f['c_dark']:.2f}:1 · white {f['c_light']:.2f}:1"
+    print(f"contrast    dark ink {f['c_dark']:.2f}:1 · light ink {f['c_light']:.2f}:1"
           f"  -> {f['ink']} ({f['why']})")
     if f["glow"]:
         print(f"glow        on — {f['reason'] or 'forced'}")

@@ -126,7 +126,7 @@ def read_picks(shoot: Path) -> "tuple[list[list[str]], dict[str, str]]":
     if not path.exists():
         sys.exit(f"error: no {rel(path)}.\n"
                  f"       Open {gate.PAGE}, tick your choices, "
-                 "press 'Save picks.txt' —\n"
+                 "press 'Save picks' —\n"
                  f"       or copy the picks and paste them into {rel(path)}.")
     scenes, notes = gate.picks(shoot)
     if not scenes:
@@ -376,8 +376,8 @@ def main() -> None:
     if unnamed:
         print(f"\n   {len(unnamed)} pick(s) have no room in "
               f"{rel(shoot / rooms.CATALOG_NAME)}, so they cannot be\n"
-              "   named. Re-run cull.py to rebuild the catalogue — nothing has been "
-              "written yet.")
+              "   named. Rebuild the catalogue — nothing has been written yet:\n"
+              f"     {paths.cmd('select', jobs.number(job), '--free')}")
         sys.exit(1)
 
     # Built beside the stage folder, never in it. A leftover here is a run that

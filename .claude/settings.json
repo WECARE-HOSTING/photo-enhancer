@@ -12,17 +12,37 @@
     ],
     "deny": [
       "Read(./jobs/**/*.jpg)",
+      "Read(./jobs/**/*.JPG)",
       "Read(./jobs/**/*.jpeg)",
+      "Read(./jobs/**/*.JPEG)",
       "Read(./jobs/**/*.png)",
+      "Read(./jobs/**/*.PNG)",
       "Read(./jobs/**/*.heic)",
+      "Read(./jobs/**/*.HEIC)",
+      "Read(./jobs/**/*.heif)",
+      "Read(./jobs/**/*.HEIF)",
       "Read(./jobs/**/*.webp)",
+      "Read(./jobs/**/*.WEBP)",
       "Read(./jobs/**/*.tif)",
+      "Read(./jobs/**/*.TIF)",
+      "Read(./jobs/**/*.tiff)",
+      "Read(./jobs/**/*.TIFF)",
       "Read(./inbox/**/*.jpg)",
+      "Read(./inbox/**/*.JPG)",
       "Read(./inbox/**/*.jpeg)",
+      "Read(./inbox/**/*.JPEG)",
       "Read(./inbox/**/*.png)",
+      "Read(./inbox/**/*.PNG)",
       "Read(./inbox/**/*.heic)",
+      "Read(./inbox/**/*.HEIC)",
+      "Read(./inbox/**/*.heif)",
+      "Read(./inbox/**/*.HEIF)",
       "Read(./inbox/**/*.webp)",
-      "Read(./inbox/**/*.tif)"
+      "Read(./inbox/**/*.WEBP)",
+      "Read(./inbox/**/*.tif)",
+      "Read(./inbox/**/*.TIF)",
+      "Read(./inbox/**/*.tiff)",
+      "Read(./inbox/**/*.TIFF)"
     ]
   }
 }

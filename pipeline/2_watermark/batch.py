@@ -423,8 +423,8 @@ def main() -> None:
     tally = {}
     for f in facts.values():
         tally[f["ink"]] = tally.get(f["ink"], 0) + 1
-    summary = (f"{len(facts)} marked · {tally.get(mark.DARK, 0)} black · "
-               f"{tally.get(mark.LIGHT, 0)} white · "
+    summary = (f"{len(facts)} marked · {tally.get(mark.DARK, 0)} dark ink · "
+               f"{tally.get(mark.LIGHT, 0)} light ink · "
                f"{sum(1 for f in facts.values() if f['glow'])} with glow · {wall}")
     if failed:
         summary += f" · {len(failed)} failed"

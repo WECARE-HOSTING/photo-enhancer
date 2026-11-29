@@ -56,7 +56,7 @@ A job is `29`, `0029`, `Job_0029` or its folder name. Every command ends with `D
 6. Run the stage scripts only through `./pe`. The only scripts you run directly are `pipeline/0_selection/rooms.py`, `pipeline/1_edit/enhance.py --check` and, after a code change, the test `pipeline/DEPENDENCIES.md` names.
 7. From your shell a command has no terminal, so it writes its page and returns without serving it. Keep it that way: never remove the tty check in `serve.enabled()` or the `PHOTO_ENHANCER_CHILD` guard, never fight `--no-serve`.
 8. Never commit `_config/.env`; never print `FAL_KEY` or paste it into chat or a prompt. If `_config/.env` or `_config/.venv/` is missing, stop and tell the user; never create a key file.
-9. Never set `PE_FAKE` or `PE_ROOT` yourself: they exist for the self-test's sandbox.
+9. Never set or change `PE_FAKE` or `PE_ROOT` yourself: the self-test's sandbox uses them, and `PE_ROOT` is the operator's setting (`OPERATOR.md`).
 10. Install Python packages only with `./_config/.venv/bin/pip install -r _config/requirements.txt`.
 11. After editing `ENHANCE_PROMPT.md`, `RETOUCH_PROMPT.md`, `RULES.md` or `ROOMS.md`, run `./pe check` plus the check that file's notes name, and report the result.
 12. On `FAILED`, read the `error:` or `!!` lines above it, find them in that stage's CONTEXT.md "If it fails" and do what it says; if they are not there, stop and report them. If every photo failed with the same error, never re-run: report that line.

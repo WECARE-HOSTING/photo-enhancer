@@ -437,8 +437,8 @@ Which room every photograph in this shoot is of, and where that answer came from
 The name each picked photo is delivered under is built from this: `LIVING` + index
 `01` becomes `LIVING_01_0001.jpg`.
 
-**`Room` and `Index` are yours to correct.** Edit either, re-run `cull.py`, and
-your value wins. Easier than editing this file by hand: change the room of a
+**`Room` and `Index` are yours to correct.** Edit either, re-cut with
+`./pe select <job> --free`, and your value wins. Easier than editing this file by hand: change the room of a
 photograph in `review.html` and press **Save rooms** — or, on a page opened from
 the disk, **Copy rooms.md** and paste it back over this one. Either way you get
 this whole file with the changed cells already rewritten.

@@ -15,7 +15,7 @@ every photo before anything leaves.
 1. The Python environment: `python3 -m venv _config/.venv`, then `./_config/.venv/bin/pip install -r _config/requirements.txt`.
 2. `cp _config/.env.example _config/.env`, then fill in `FAL_KEY=` (from https://fal.ai/dashboard/keys — a billing
    credential: never share it, never commit it) and `DRIVE_REMOTE=pe-drive:`.
-3. rclone, for the upload: `brew install rclone`, then
+3. rclone, for the upload: `brew install rclone` (on Linux: https://rclone.org/install/), then
    `rclone config create pe-drive drive scope=drive root_folder_id=1X2-jGl9W5tzfke68eVIv8imVMxPkQoU6`
    (a browser opens: sign in with the account that owns the Drive folder). With your own Google client:
    `rclone config update pe-drive client_id=<id> client_secret=<secret>`, then `rclone config reconnect pe-drive:`.
@@ -24,7 +24,10 @@ every photo before anything leaves.
 4. `./pe selftest` must end with `all green`. It costs nothing and touches no real job.
 
 Every command runs in Terminal, in the project folder: `cd` into it, then `./pe …`; `./pe -h` lists them all.
-The pages are served on this Mac only; `PE_HOST` and `PE_PORT` set another address and port when you need one.
+The pages are served on this machine only; `PE_HOST` and `PE_PORT` set another address and port when you need one.
+On a server, keep the default address, set `PE_PORT=8765` and reach the page from your Mac with
+`ssh -L 8765:127.0.0.1:8765 <server>`, then open the URL the command prints. `PE_ROOT=/some/volume` keeps
+`jobs/` and `inbox/` on another disk; set it in the shell profile so every `./pe` run sees the same value.
 
 ## A job, start to finish
 
