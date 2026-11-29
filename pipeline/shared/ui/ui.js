@@ -425,7 +425,8 @@ function picksText() {
    with the changed cells rewritten in place. rooms.py owns the format; the page
    only knows which cell is which, because rooms.py told it (TOK.columns, TOK.col).
    A moved photograph gets its room code, its index and the manual source
-   together. 'Seen' is left alone on
+   together: that is the row the catalogue honours as a person's, number and all,
+   so "+ new KITCHEN" stays KITCHEN_02 through the re-cut. 'Seen' is left alone on
    purpose: it records what the last check saw, and the gap between it and
    'Room' is what proves the change was a human's. Returns [text, rows changed]. */
 function catalogText() {

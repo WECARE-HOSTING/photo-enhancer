@@ -1014,6 +1014,10 @@ def group_rooms(scenes: "list[Scene]", rules: Rules,
           applied to the scene, so comparing the row's room code to the scene's
           compares a value with itself and is always true. That vacuous check was
           the first version of this function and it let `LIVING_02` through.
+          `row.keeps_index` makes the one exception: a row that says `manual`
+          carries a number a person chose with the room — the contact sheet
+          writes the two together when you send a photograph to `+ new
+          BATHROOM` — and that number stands.
         - **The classifier moved it since the catalogue was written.** Then the
           scene's room code is the model's fresh answer and the row's is stale, so
           comparing them does work — this is the case it was written for.
@@ -1030,7 +1034,7 @@ def group_rooms(scenes: "list[Scene]", rules: Rules,
         row = next((prior[k] for k in
                     (rooms.fold_name(f.path.name) for f in s.frames)
                     if k in prior), None)
-        if not row or row.edited:
+        if not row or not row.keeps_index:
             return s.index_hint
         return row.index if row.code == s.code else s.index_hint
 
@@ -2142,11 +2146,12 @@ def split_codes(scenes: "list[Scene]", vocab: "rooms.Vocabulary",
             by_code[(s.area or "", s.code)].append(s)
 
     def settled(s: "Scene") -> bool:
-        """True when `rooms.md` already answers this photograph's room number."""
+        """True when `rooms.md` already answers this photograph's room number —
+        by the same test `group_rooms.index_hint` uses to honour it."""
         row = next((prior[k] for k in
                     (rooms.fold_name(f.path.name) for f in s.frames)
                     if k in prior), None)
-        return bool(row) and not row.edited and row.code == s.code
+        return bool(row) and row.keeps_index and row.code == s.code
 
     # Nothing to ask where the photographer's own labels already separate the
     # rooms, and no right to overrule them: someone who filed into `2_Quarto_1/`

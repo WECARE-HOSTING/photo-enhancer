@@ -64,7 +64,8 @@ behind the mark in `6_Banheiro_3` are busy enough to turn the glow on.
 3. `select`: classified and ranked through the fake vision.
 4. `select --free` after `rooms.md` is edited the way the sheet's 'Save and
    re-cut' writes it — one unlabelled photo and one labelled photo moved into
-   rooms that exist, one sent to a second room of the same kind.
+   rooms that exist, one sent to a second room of the same kind, and one to a
+   new room of another kind, which keeps the number the sheet gave it.
 5. `picks.txt` exactly as the sheet writes it, one line carrying a note; a full
    `select` reads it back and it outranks the ranking pass.
 6. `develop` with a pick that cannot be read: nothing built, no `.partial` left.
@@ -233,6 +234,7 @@ WALK = ["LIVING_01", "KITCHEN_01", "SUITE_01", "BEDROOM_01", "BATHROOM_01", "LAU
 MOVE_TO_ROOM = ("IMG_4821.JPG", "LIVING_01")          # 'the model got this one wrong'
 MOVE_TO_NEW = ("5_Quarto_4.JPG", "BEDROOM")          # the sheet's new-room option
 MOVE_LABELLED = ("2_Sala Cobertura_13.JPG", "KITCHEN_01")   # a labelled photo, to a room that exists
+MOVE_TO_OTHER = ("2_Sala Cobertura_12.JPG", "BATHROOM")       # '+ new BATHROOM': a second one, of another kind
 PICK_NOTE = "window light, the best of the five"
 PICKS = ["2_Sala Cobertura_11.JPG", "IMG_4821.JPG", "3_Cozinha_2.JPG",
          "4_Suíte 1_1.JPG", "5_Quarto_1.JPG", "5_Quarto_4.JPG",
@@ -937,9 +939,11 @@ def step_select_free(t: Test) -> None:
     new = move(MOVE_TO_NEW[0], "new:" + MOVE_TO_NEW[1])
     check(new == f"{MOVE_TO_NEW[1]}_02", f"a new {MOVE_TO_NEW[1]} would make {new}")
     move(MOVE_LABELLED[0], MOVE_LABELLED[1])
+    other = move(MOVE_TO_OTHER[0], "new:" + MOVE_TO_OTHER[1])
+    check(other == f"{MOVE_TO_OTHER[1]}_02", f"a new {MOVE_TO_OTHER[1]} would make {other}")
     want = {f: room for g, room in zip(groups, rooms) for f in g}
     text, changed = catalog_text(sheet.payload, want)
-    check(changed == 3, f"the page would rewrite {changed} row(s), not 3")
+    check(changed == 4, f"the page would rewrite {changed} row(s), not 4")
     write_like_server(t.sel / "rooms.md", text)
 
     p = t.pe("select", N, "--free", "--no-serve")
@@ -962,6 +966,16 @@ def step_select_free(t: Test) -> None:
           == ("KITCHEN", "LIVING", "01", "manual"), f"the moved labelled photo reads {moved}")
     check(all(cat[f"3_Cozinha_{i}.JPG"]["index"] == "01" for i in range(1, 5)),
           "moving a labelled photo into the kitchen renumbered the kitchen")
+    # Sent to a new room of another kind, it keeps the number the sheet gave it:
+    # the row says the room, the index and `manual` together, and the catalogue
+    # honours all three — it used to keep the room and drop the number, and the
+    # photo joined BATHROOM_01.
+    away = cat[MOVE_TO_OTHER[0]]
+    check((away["code"], away["seen"], away["index"], away["source"])
+          == ("BATHROOM", "LIVING", "02", "manual"),
+          f"the photo sent to a new {MOVE_TO_OTHER[1]} reads {away}")
+    check(all(cat[f"6_Banheiro_{i}.JPG"]["index"] == "01" for i in range(1, 5)),
+          "the new bathroom took the bathroom's photos with it")
     check("> **Not verified.**" in (t.sel / "rooms.md").read_text(encoding="utf-8"),
           "a --free catalogue does not say it is unverified")
     sheet = Sheet(t.sel / "review.html")
@@ -969,10 +983,13 @@ def step_select_free(t: Test) -> None:
     check("BEDROOM_02" in sheet.rooms and f"{t.state['standin']}_01" not in sheet.rooms,
           f"the sheet's rooms are {sorted(sheet.rooms)}")
     check(by[MOVE_TO_ROOM[0]]["room"] == "LIVING_01" and by[MOVE_TO_NEW[0]]["room"] == "BEDROOM_02"
-          and by[MOVE_LABELLED[0]]["room"] == "KITCHEN_01",
-          "the three corrected photos are not under their new rooms")
+          and by[MOVE_LABELLED[0]]["room"] == "KITCHEN_01"
+          and by[MOVE_TO_OTHER[0]]["room"] == "BATHROOM_02",
+          "the four corrected photos are not under their new rooms")
     check("KITCHEN_02" not in sheet.rooms, "the moved labelled photo made a KITCHEN_02 of its own")
-    walk = WALK[:4] + ["BEDROOM_02"] + WALK[4:]
+    check([b["pick"] for b in sheet.boxes if b["room"] == "BATHROOM_02"] == [MOVE_TO_OTHER[0]],
+          "BATHROOM_02 does not hold exactly the photo sent there")
+    walk = WALK[:4] + ["BEDROOM_02"] + WALK[4:-1] + ["BATHROOM_02"] + WALK[-1:]
     check(sheet.rooms == walk, f"the sheet's rooms are not in walkthrough order: {sheet.rooms}")
     check(not sheet.ticked(), "the free re-run ticked something")
     check(next_line(p) == f"./pe open {N}", f"select --free's next is {next_line(p)!r}")
@@ -1011,7 +1028,8 @@ def step_picks(t: Test) -> None:
           f"picks.txt does not follow the walkthrough: {seen}")
     cat = catalog(t.sel)
     check(all((cat[f]["code"], cat[f]["index"]) == (room[:-3], room[-2:]) for f, room in
-              (MOVE_TO_ROOM, (MOVE_TO_NEW[0], "BEDROOM_02"), MOVE_LABELLED))
+              (MOVE_TO_ROOM, (MOVE_TO_NEW[0], "BEDROOM_02"), MOVE_LABELLED,
+               (MOVE_TO_OTHER[0], "BATHROOM_02")))
           and all(cat[f"3_Cozinha_{i}.JPG"]["index"] == "01" for i in range(1, 5)),
           "checking the rooms again undid a correction")
     check(next_line(p) == f"./pe develop {N}", f"with picks, select's next is {next_line(p)!r}")
@@ -1563,7 +1581,7 @@ STEPS = (
      step_fetch, None),
     ("2 at selection: edit, mark and approve refused, status names select", step_refusals_at_selection, None),
     ("3 select: classified and ranked through the fake vision", step_select, None),
-    ("4 select --free: two photos moved into rooms that exist, a second BEDROOM, as the sheet writes it",
+    ("4 select --free: two photos moved into rooms that exist, a second BEDROOM, a new BATHROOM_02, as the sheet writes it",
      step_select_free, None),
     ("5 picks.txt as the sheet writes it, read back over a fresh ranking pass", step_picks, "cull"),
     ("6 develop with an unreadable pick: nothing built, no .partial, still at selection",
@@ -1696,6 +1714,7 @@ def parsers(scratch: Path) -> int:
         "|---|---|---|---|---|---|---|",
         "| LIVING | LIVING | 01 | Sala Cobertura | `2_Sala Cobertura_11.JPG` | filename | — |",
         "| KITCHEN | LIVING | 01 | Sala Cobertura | `2_Sala Cobertura_13.JPG` | manual | — |",
+        "| BATHROOM | LIVING | 02 | Sala Cobertura | `2_Sala Cobertura_14.JPG` | vision | — |",
         "| BEDROOM   | BEDROOM | 02 | Quarto | `5_Quarto_4.JPG` | manual | — |",
         "| bedroom | BEDROOM | 01 | Quarto | `5_Quarto_3.JPG` | filename | — |",
         f"| SUITE | — | x1 | {NFD('Suíte 1')} | `{NFD('4_Suíte 1_1.JPG')}` | keyword | check it |",
@@ -1704,10 +1723,15 @@ def parsers(scratch: Path) -> int:
     rows = rooms.read_catalog(cat)
     fold = rooms.fold_name
     eq("read_catalog keys", sorted(rows), sorted(fold(n) for n in (
-        "2_Sala Cobertura_11.JPG", "2_Sala Cobertura_13.JPG", "5_Quarto_4.JPG",
-        NFC("4_Suíte 1_1.JPG"))))
+        "2_Sala Cobertura_11.JPG", "2_Sala Cobertura_13.JPG", "2_Sala Cobertura_14.JPG",
+        "5_Quarto_4.JPG", NFC("4_Suíte 1_1.JPG"))))
     r = rows.get(fold("2_Sala Cobertura_13.JPG"))
     eq("read_catalog edit", r and (r.code, r.seen, r.index, r.edited), ("KITCHEN", "LIVING", 1, True))
+    # An edit that says `manual` keeps its number, the way the sheet writes a
+    # move; one typed over another source leaves its number behind.
+    eq("read_catalog manual edit keeps its index", r and r.keeps_index, True)
+    r = rows.get(fold("2_Sala Cobertura_14.JPG"))
+    eq("read_catalog hand edit drops its index", r and (r.edited, r.keeps_index), (True, False))
     r = rows.get(fold("5_Quarto_4.JPG"))
     eq("read_catalog split", r and (r.code, r.index, r.edited, r.source), ("BEDROOM", 2, False, "manual"))
     r = rows.get(fold(NFC("4_Suíte 1_1.JPG")))

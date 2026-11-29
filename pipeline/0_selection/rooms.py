@@ -412,6 +412,21 @@ class Row:
         """
         return bool(self.seen) and self.code != self.seen
 
+    @property
+    def keeps_index(self) -> bool:
+        """True when `Index` is a number to honour, not a leftover.
+
+        A number only means something inside the kind of room it was handed out
+        in, so changing `Room` by hand discards it: a photograph moved in this
+        file from `BEDROOM_02` to `LIVING` joins `LIVING_01` rather than conjuring
+        a `LIVING_02`. A row that also says `manual` is the exception. That is
+        what the contact sheet writes when you move a photograph — the room, the
+        index and `manual` together — and `+ new BATHROOM` there means
+        `BATHROOM_02`. A run that honours an edit writes `manual` back with the
+        index it settled on, so the number stays put on the run after.
+        """
+        return not self.edited or self.source == MANUAL
+
 
 HEADER = """# {delivery} — Rooms
 
@@ -423,9 +438,10 @@ The name each picked photo is delivered under is built from this: `LIVING` + ind
 `01` becomes `LIVING_01_0001.jpg`.
 
 **`Room` and `Index` are yours to correct.** Edit either, re-run `cull.py`, and
-your value wins. Easier than editing this file by hand: change the room under a
-photograph in `review.html` and press **Copy rooms.md**, which hands you this
-whole file with the changed cells already rewritten — paste it back over this one.
+your value wins. Easier than editing this file by hand: change the room of a
+photograph in `review.html` and press **Save rooms** — or, on a page opened from
+the disk, **Copy rooms.md** and paste it back over this one. Either way you get
+this whole file with the changed cells already rewritten.
 
 - `Room` is *what kind of room* it is. Correcting it turns `Source` to
   `manual`, and that room is then never sent to the model again.
@@ -438,6 +454,10 @@ whole file with the changed cells already rewritten — paste it back over this 
   Changing `Room` discards that row's `Index`, because an index only means
   something inside the kind of room it was handed out in — a photograph moved from
   `BEDROOM_02` to `LIVING` joins `LIVING_01`, rather than inventing a `LIVING_02`.
+  Unless the row also says `manual`: that is how the page writes a move — room,
+  index and `manual` together — and then the number is yours too, so `+ new
+  LIVING` on the page becomes `LIVING_02`. Write `manual` with both cells to mean
+  the same here.
 
 `Seen` is output, not input, and editing it does nothing useful. It is what the
 last run's check actually saw, and it is how your `Room` edit is recognised: a
