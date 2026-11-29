@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""`review-edit.html` — the gate between `1 - edit/` and `2 - marca dagua/`.
+"""`review-edit.html` — the gate between `1 - edit/` and the watermark stage.
 
 Written by `batch.py` at the end of every run. Nothing runs this directly.
 
@@ -26,7 +26,7 @@ and under them the sentences you wrote, newest in the open and older ones folded
 The question stops being "is this good" and becomes "is this what I asked for" —
 which nobody can answer from memory after eight requests in one round. The
 sentences come from each photograph's `<stem>_log.md` and from `gate.md`, through
-`retoque.history()` and `gate.passes()`; a request whose retouch failed has a row
+`retouch.history()` and `gate.passes()`; a request whose retouch failed has a row
 in the second and no block in the first, and says so on the page.
 
     marque uma foto        ->  ela volta para a fila
@@ -36,13 +36,13 @@ in the second and no block in the first, and says so on the page.
     Aprovar                ->  copia o comando que manda o trabalho adiante
 
 **The box is not a note, it is the prompt.** Phase 3 sends what is written there
-and nothing else — `1 - edicao/PROMPT.md` is not read — against the image on the
+and nothing else — `ENHANCE_PROMPT.md` is not read — against the image on the
 *right*, with the original alongside it for reference. So it may ask for what
 phase 1 forbids: put the person back, shift the angle. A photo ticked with an
 empty box has nothing to send, and `--rework` refuses rather than guessing.
 
 **This page composes the text and decides nothing.** Where that text goes has two
-routes and one producer: your clipboard, or `_config/serve.py` when a server is
+routes and one producer: your clipboard, or `pipeline/shared/serve.py` when a server is
 behind it, which writes the same bytes into the same file — `SERVE_JS` calls
 `payload()`, the very function the copy button calls, so the two cannot drift.
 The one-click buttons are the served route and appear only there; opened from the
@@ -61,7 +61,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "_config"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "shared"))
 import gate  # noqa: E402
 import paths  # noqa: E402
 
@@ -69,10 +69,10 @@ import paths  # noqa: E402
 # paths.py like everything else — a literal "0 - selection" here would be the
 # sixth hardcoded stage path, in the file least likely to be grepped.
 sys.path.insert(0, str(paths.SELECTION_CODE_DIR))
-import ambientes  # noqa: E402  — the single owner of NAME_RE
+import rooms  # noqa: E402  — the single owner of NAME_RE
 
 sys.path.insert(0, str(paths.RETOQUE_DIR))
-import retoque  # noqa: E402  — history(): what was asked of each photograph
+import retouch  # noqa: E402  — history(): what was asked of each photograph
 
 NAME = "review-edit.html"
 STAGE = Path(__file__).resolve().parent.name
@@ -81,7 +81,7 @@ STAGE = Path(__file__).resolve().parent.name
 def parts(stem: str) -> "tuple[str, str]":
     """(ambiente, room) for grouping. Unparseable names get their own heading
     rather than being hidden — they still have to be reviewable."""
-    got = ambientes.parse_name(stem)
+    got = rooms.parse_name(stem)
     if not got:
         return "SEM_AMBIENTE", "—"
     amb, sala, _ = got
@@ -89,7 +89,7 @@ def parts(stem: str) -> "tuple[str, str]":
 
 
 def sort_key(stem: str) -> tuple:
-    got = ambientes.parse_name(stem)
+    got = rooms.parse_name(stem)
     return (0, *got) if got else (1, stem, 0, 0)
 
 
@@ -137,7 +137,7 @@ def merge(job: Path, logs: "dict[str, list]", rounds: "list") -> "dict[str, list
 
 def gather(job: Path, pairs: "list[tuple[Path, Path]]") -> "dict[str, list[Ask]]":
     """`merge()` over a whole job. Kept here so `batch.py` stays one line."""
-    logs = {src.stem: retoque.history(job / f"{src.stem}_log.md")
+    logs = {src.stem: retouch.history(job / f"{src.stem}_log.md")
             for src, _ in pairs}
     return merge(job, logs, gate.passes(job, STAGE))
 

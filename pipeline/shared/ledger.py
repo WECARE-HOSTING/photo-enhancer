@@ -13,7 +13,7 @@ an input it can disagree with the disk, and that is exactly the class of bug tha
 rework-by-deletion was built to eliminate.
 
 *(One file in the project does cross that line, knowingly: `Job_NNNN/<name>_log.md`
-is parsed by `2 - retoque/retoque.py` for the original's CDN URL, to avoid
+is parsed by `pipeline/1_edit/retouch.py` for the original's CDN URL, to avoid
 uploading the same photograph twice. It is an optimisation, not state — if the
 line is missing the retouch uploads the file and carries on. **Ledgers are not
 that**, and none of them may become an input. See `_dependencies.md`.)*

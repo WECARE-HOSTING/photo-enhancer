@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Phase 3 — one photo, one sentence the human wrote, no rules attached.
 
-    ./_config/.venv/bin/python "1 - edit/2 - retoque/retoque.py" \\
+    ./_config/.venv/bin/python "pipeline/1_edit/retouch.py" \\
         "1 - edit/Job_0023/SALA_01_0001.jpg" "põe a pessoa da janela de volta"
 
-Normally driven by `1 - edit/batch.py --rework`, which reads the sentences out of
+Normally driven by `pipeline/1_edit/batch.py --rework`, which reads the sentences out of
 `gate.txt`. The CLI above exists for trying one by hand.
 
 **It edits the result, not the source.** The human judged `SALA_01_0001_edit.jpg`
@@ -18,10 +18,10 @@ recorded the URL in `<name>_log.md`; this reads it back, confirms with a HEAD th
 it still serves, and reuses it. Only if that fails does it upload the file. Which is
 why `--rework` must never delete a log: it is no longer just a record, it is input.
 
-**`PROMPT.md` here is three sentences of addressing, and phase 1's PROMPT.md is not
+**`RETOUCH_PROMPT.md` here is three sentences of addressing, and phase 1's ENHANCE_PROMPT.md is not
 read at all.** The human's text is the instruction; the frame only tells the model
 which image is which and that image 1's differences from image 2 were deliberate.
-See `PROMPT.md` below its marker for why even that much is needed.
+See `RETOUCH_PROMPT.md` below its marker for why even that much is needed.
 
 **The previous edit is kept.** Before the new result takes the `_edit.jpg` name, the
 old one is shelved as `_edit_r1.jpg`, `_edit_r2.jpg`… so a retouch that fixes what
@@ -52,17 +52,17 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent.parent / "_config"))
+sys.path.insert(0, str(HERE.parent / "shared"))
 import fal  # noqa: E402
 import ledger  # noqa: E402  — for cell(): a `|` in a sentence would end the row
 import paths  # noqa: E402
-import stage  # noqa: E402
+import jobs  # noqa: E402
 
 from PIL import Image  # noqa: E402
 
-PROMPT_PATH = paths.RETOQUE_DIR / "PROMPT.md"
+PROMPT_PATH = paths.RETOQUE_DIR / "RETOUCH_PROMPT.md"
 # Only where it begins its own line — the notes below it name it in backticks,
-# and a mention is not the marker. Same guard as `1 - edicao/enhance.py`.
+# and a mention is not the marker. Same guard as `pipeline/1_edit/enhance.py`.
 PROMPT_END_MARKER = "===== END OF PROMPT"
 PROMPT_END_RE = re.compile(rf"^{re.escape(PROMPT_END_MARKER)}", re.M)
 
@@ -71,7 +71,7 @@ EnhanceError = fal.EnhanceError
 fail = fal.fail
 
 # The one line this script parses out of another script's output. Phase 1 writes
-# it (`1 - edicao/enhance.py`, SOURCE_URL_LABEL); change the wording there and the
+# it (`pipeline/1_edit/enhance.py`, SOURCE_URL_LABEL); change the wording there and the
 # original silently starts being uploaded a second time on every retouch — which
 # still works, just slower. See `_dependencies.md`.
 SOURCE_URL_RE = re.compile(r"^\|\s*Uploaded source\s*\|\s*(\S+)\s*\|", re.M)
@@ -164,12 +164,12 @@ def load_frame() -> "tuple[str, str]":
     raw = PROMPT_PATH.read_text(encoding="utf-8")
     marker = PROMPT_END_RE.search(raw)
     if not marker:
-        fail(f"2 - retoque/PROMPT.md is missing its '{PROMPT_END_MARKER}' marker "
+        fail(f"RETOUCH_PROMPT.md is missing its '{PROMPT_END_MARKER}' marker "
              "line. Without it these notes would be sent to the model as prompt "
              "text. Put the marker back before running.")
     frame = raw[:marker.start()].strip()
     if not frame:
-        fail("2 - retoque/PROMPT.md has nothing above its marker. The model needs "
+        fail("RETOUCH_PROMPT.md has nothing above its marker. The model needs "
              "at least one sentence saying which image is which.")
     return frame, hashlib.sha256(frame.encode("utf-8")).hexdigest()[:8]
 
@@ -260,7 +260,7 @@ def run(source: Path, edit: Path, instruction: str,
     original_url, how = original_reference(source, log, emit)
     t_upload = time.time() - t
 
-    # Order is the contract with PROMPT.md: image 1 is the one being edited,
+    # Order is the contract with RETOUCH_PROMPT.md: image 1 is the one being edited,
     # image 2 is the original. Swap these and the frame text describes the wrong
     # picture, which is worse than sending no frame at all.
     payload["image_urls"] = [edit_url, original_url]
@@ -292,7 +292,7 @@ def run(source: Path, edit: Path, instruction: str,
         # `_edit.jpg` over `_edit_1.jpg`, so on a job holding both it would shelve
         # one file while the line below overwrites the other — losing the new
         # result's predecessor and keeping a stale copy of an unrelated one.
-        shelved = stage.shelve_result(job, source, "_edit", current=edit)
+        shelved = jobs.shelve_result(job, source, "_edit", current=edit)
         scratch.replace(edit)
     finally:
         scratch.unlink(missing_ok=True)
@@ -317,7 +317,7 @@ def run(source: Path, edit: Path, instruction: str,
         f"· {len(upload_bytes) / 1e6:.2f} MB |",
         f"| Original de referência | {original_url} · {how} |",
         f"| Model | `{model}` |",
-        f"| Prompt | `2 - retoque/PROMPT.md` #{frame_id} + a instrução "
+        f"| Prompt | `RETOUCH_PROMPT.md` #{frame_id} + a instrução "
         f"· {len(prompt)} chars |",
     ]
     block += fal.settings_row(model, payload, edit_w, edit_h)
@@ -358,7 +358,7 @@ def main() -> None:
     source = Path(args.photo)
     if not source.is_absolute():
         source = (paths.DATA_ROOT / source).resolve()
-    edit = stage.result_of(source.parent, source, "_edit")
+    edit = jobs.result_of(source.parent, source, "_edit")
     if edit is None:
         sys.exit(f"error: {source.name} has no `_edit.jpg` to retouch — "
                  "run phase 1 on it first.")

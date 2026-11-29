@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Read one delivered file cheaply: a proxy, its EXIF facts, and its geometry.
 
-    ./_config/.venv/bin/python "0 - selection/ingest.py" "0 - selection/Casa Nirvana/source/DSC_0142.NEF"
+    ./_config/.venv/bin/python "pipeline/0_selection/ingest.py" "0 - selection/Casa Nirvana/source/DSC_0142.NEF"
 
 Used by `cull.py` on every file in a delivery, and standalone to see what one
 file measures. Nothing here judges a photo or writes into the delivery except
@@ -47,7 +47,7 @@ from pillow_heif import register_heif_opener
 # first Image.open() anywhere in the process.
 register_heif_opener()
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "_config"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "shared"))
 import paths  # noqa: E402
 
 # Proxies are for judging, not for output. 1600px is enough to see composition,

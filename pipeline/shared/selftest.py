@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """The whole pipeline, end to end, on a delivery nobody photographed.
 
-    ./_config/.venv/bin/python _config/selftest.py
-    ./_config/.venv/bin/python _config/selftest.py -v --keep /tmp/pe-sb --snapshot run.json
+    ./_config/.venv/bin/python pipeline/shared/selftest.py
+    ./_config/.venv/bin/python pipeline/shared/selftest.py -v --keep /tmp/pe-sb --snapshot run.json
 
 It builds a sandbox — a data root holding `.pe-sandbox` — paints a
 photographer's delivery into its `0 - selection/drop/` with Pillow, and drives
@@ -58,18 +58,18 @@ behind the mark in `6_Banheiro_3` are busy enough to turn the glow on.
 3. `picks.txt` exactly as the sheet writes it, one line carrying a note; a
    re-run with `--vision` reads it back and it outranks the ranking pass.
 4. `develop.py` mints `1 - edit/Job_0001/`; the rest goes to `developed/`.
-5. `1 - edit/batch.py`: every photo gets `_edit.jpg` and `_log.md`.
+5. `pipeline/1_edit/batch.py`: every photo gets `_edit.jpg` and `_log.md`.
 6. One `_edit.jpg` deleted: `--approve` refuses, a re-run does only that one.
 7. `gate.txt` as the edit page writes it: a mark with no sentence is refused,
    so are `+` notes alone; then one retouch, the old edit shelved as `_edit_r1`.
 8. `--approve` is refused while `gate.txt` sends a photo back; cleared, it
    moves the job on and takes the page and the shelved edits with it.
-9. `2 - marca dagua/batch.py`: every photo marked; `--rework` forces the other
+9. `pipeline/2_watermark/batch.py`: every photo marked; `--rework` forces the other
    ink on one photo and touches no other; `--rebrand` re-marks all.
 10. `--approve` archives it with `originais/` and an `index.md` row, and
     `archive.py --check` agrees; `--return` brings it back, and it goes again.
 11. The parsers on awkward input: `gate.parse`, `gate.picks`,
-    `ambientes.read_catalog`, the label-to-room mapping (the property code, an
+    `rooms.read_catalog`, the label-to-room mapping (the property code, an
     accent in NFC and NFD, an unlabelled `IMG`), and develop's filename lookup.
     They run in a child started from this same file with `--parsers-in DIR`, so
     they are imported under the sandbox's guards like every stage is.
@@ -120,15 +120,19 @@ from pathlib import Path  # noqa: E402
 
 from PIL import Image, ImageDraw  # noqa: E402
 
-CODE_ROOT = Path(__file__).resolve().parent.parent
+CODE_ROOT = Path(__file__).resolve().parent.parent.parent
 VENV_PY = "./_config/.venv/bin/python"          # run from CODE_ROOT, as documented
 
 # The v1 layout under test, spelled out rather than read from `paths.py`: this
 # file checks where things land, and asking the code under test where that is
 # would make the check agree with whatever mistake it made.
 S0, S1, S2, S3 = "0 - selection", "1 - edit", "2 - marca dagua", "3 - completed"
-FETCH, CULL, DEVELOP = f"{S0}/fetch.py", f"{S0}/cull.py", f"{S0}/develop.py"
-EDIT, MARCA, ARCHIVE = f"{S1}/batch.py", f"{S2}/batch.py", f"{S3}/archive.py"
+# P1b: the code lives in pipeline/, the data folders keep their v1 names. The
+# gate.md stage label is the code folder's name, hence C0..C3 in those checks.
+C0, C1, C2, C3 = ("pipeline/0_selection", "pipeline/1_edit",
+                  "pipeline/2_watermark", "pipeline/3_delivery")
+FETCH, CULL, DEVELOP = f"{C0}/fetch.py", f"{C0}/cull.py", f"{C0}/develop.py"
+EDIT, MARCA, ARCHIVE = f"{C1}/batch.py", f"{C2}/batch.py", f"{C3}/deliver.py"
 SENTINEL = ".pe-sandbox"
 DEAD_PROXY = "http://127.0.0.1:9"
 
@@ -179,8 +183,8 @@ KEEP_NOTE = "a bancada clareou um pouco, mas passa"
 INK_NOTE = "a marca some contra o teto"
 
 POISON = '''\
-# Planted by _config/selftest.py ahead of the real package. Under PE_FAKE nothing
-# imports fal_client, so whatever did has gone around _config/fal.py and must die
+# Planted by pipeline/shared/selftest.py ahead of the real package. Under PE_FAKE nothing
+# imports fal_client, so whatever did has gone around pipeline/shared/fal.py and must die
 # here rather than reach the network. os._exit and not an exception: the callers
 # catch Exception per photo and would carry on.
 import os
@@ -873,7 +877,7 @@ def step_rework(t: Test) -> None:
     check({k: v for k, v in mtimes(job, "*_edit.jpg").items() if not k.startswith(target)} == others,
           "the retouch touched another photo")
     rec = record.read_text(encoding="utf-8")
-    check(f"## {S1} · rodada 1 · " in rec and f"| `{target}` | volta | {ASK} |" in rec
+    check(f"## {C1.rpartition("/")[2]} · rodada 1 · " in rec and f"| `{target}` | volta | {ASK} |" in rec
           and f"| `{kept}` | ok | {KEEP_NOTE} |" in rec, "gate.md does not record the round")
     check(not live_lines(gate), "gate.txt was not reset after the retouch")
     check("- Phase: 3 — retoque" in (job / "job.md").read_text(encoding="utf-8"),
@@ -906,7 +910,7 @@ def step_edit_approve(t: Test) -> None:
         check(all((j2 / f).is_file() for f in (name, f"{stem}_edit.jpg", f"{stem}_log.md")),
               f"{stem} did not arrive whole")
     rec = (j2 / "gate.md").read_text(encoding="utf-8")
-    check(f"## {S1} · rodada 2 · " in rec and "0 de volta · 9 aprovadas" in rec
+    check(f"## {C1.rpartition("/")[2]} · rodada 2 · " in rec and "0 de volta · 9 aprovadas" in rec
           and rec.count(f"| `{kept}` | ok | {KEEP_NOTE} |") == 2, "gate.md does not record the approval")
     check(f"| {JOB} | left | 9 |" in (t.sb / S1 / "ledger.md").read_text(encoding="utf-8"),
           f"{S1}/ledger.md misses the departure")
@@ -1001,7 +1005,7 @@ def step_archive(t: Test) -> None:
 def step_parsers(t: Test) -> None:
     out = t.scratch / "parsers"
     out.mkdir()
-    p = t.run("_config/selftest.py", "--parsers-in", str(out), code=None)
+    p = t.run("pipeline/shared/selftest.py", "--parsers-in", str(out), code=None)
     fails = [l for l in p.stdout.splitlines() if l.startswith("FAIL")]
     check(p.returncode == 0 and not fails,
           (fails[0][5:] if fails else f"the parser child exited {p.returncode}")
@@ -1032,13 +1036,13 @@ STEPS = (
 # the sandbox's environment. One `FAIL` line per check that did not hold.
 
 def parsers(scratch: Path) -> int:
-    sys.path.insert(0, str(CODE_ROOT / "_config"))
-    sys.path.insert(0, str(CODE_ROOT / S0))
-    import ambientes  # noqa: E402
+    sys.path.insert(0, str(CODE_ROOT / "pipeline" / "shared"))
+    sys.path.insert(0, str(CODE_ROOT / C0))
+    import rooms  # noqa: E402
     import cull  # noqa: E402
     import develop  # noqa: E402
     import gate  # noqa: E402
-    import stage  # noqa: E402
+    import jobs  # noqa: E402
 
     NFC = lambda s: unicodedata.normalize("NFC", s)     # noqa: E731
     NFD = lambda s: unicodedata.normalize("NFD", s)     # noqa: E731
@@ -1079,7 +1083,7 @@ def parsers(scratch: Path) -> int:
         eq("gate.parse RTF", "accepted", "ValueError")
     except ValueError as e:
         eq("gate.parse RTF names the trap", "Rich Text" in str(e), True)
-    eq("stage.strip_result", [stage.strip_result(Path(m.key).stem) for m in marks[2:4]],
+    eq("jobs.strip_result", [jobs.strip_result(Path(m.key).stem) for m in marks[2:4]],
        ["QUARTO_01_0001", "SUITE_01_0001"])
 
     # gate.picks — a bracket with untidy `+`, a decomposed name kept as written,
@@ -1100,7 +1104,7 @@ def parsers(scratch: Path) -> int:
     eq("gate.picks notes", notes, {"2_Sala Cobertura_11.JPG": "luz da janela, a melhor"})
     eq("gate.picks missing file", gate.picks(scratch / "nobody"), ([], {}))
 
-    # ambientes.read_catalog — a hand-edited catalogue: an edit, a split, a typo,
+    # rooms.read_catalog — a hand-edited catalogue: an edit, a split, a typo,
     # a decomposed name, a row with no file, a row with a cell too many.
     cat = scratch / "catalog"
     cat.mkdir()
@@ -1115,8 +1119,8 @@ def parsers(scratch: Path) -> int:
         f"| SUITE | — | x1 | {NFD('Suíte 1')} | `{NFD('4_Suíte 1_1.JPG')}` | keyword | olhar |",
         "| BANHEIRO | BANHEIRO | 01 | — | — | filename | — |",
         "| SALA | SALA | 01 | a | `b.JPG` | filename | — | demais |", ""]), encoding="utf-8")
-    rows = ambientes.read_catalog(cat)
-    fold = ambientes.fold_name
+    rows = rooms.read_catalog(cat)
+    fold = rooms.fold_name
     eq("read_catalog keys", sorted(rows), sorted(fold(n) for n in (
         "2_Sala Cobertura_11.JPG", "2_Sala Cobertura_13.JPG", "5_Quarto_4.JPG",
         NFC("4_Suíte 1_1.JPG"))))
@@ -1128,10 +1132,10 @@ def parsers(scratch: Path) -> int:
     eq("read_catalog NFD row by NFC key", r and (r.visto, r.sala, r.label, r.note, r.filename),
        ("", 1, NFD("Suíte 1"), "olhar", NFD("4_Suíte 1_1.JPG")))
     eq("fold_name NFC == NFD", fold(NFD("4_Suíte 1_1.JPG")), fold(NFC("4_Suíte 1_1.JPG")))
-    eq("read_catalog no catalogue", ambientes.read_catalog(scratch / "nobody"), {})
+    eq("read_catalog no catalogue", rooms.read_catalog(scratch / "nobody"), {})
 
     # The label-to-room mapping.
-    vocab = ambientes.load()
+    vocab = rooms.load()
     for label, want in (("Sala Cobertura", "SALA"), ("Lavabo Cobertura", "LAVABO"),
                         (NFC("Suíte 1"), "SUITE"), (NFD("Suíte 1"), "SUITE"),
                         ("Suite Master", "SUITE"), ("Quarto", "QUARTO"), ("WC 2", "BANHEIRO"),
@@ -1172,10 +1176,10 @@ def parsers(scratch: Path) -> int:
     except develop.DevelopError as e:
         eq("develop.resolve unknown", str(e), "no such file in source/: nope.JPG")
 
-    eq("parse_name", [ambientes.parse_name(s) for s in
+    eq("parse_name", [rooms.parse_name(s) for s in
                       ("QUARTO_02_0001_edit", "AREA_SERVICO_01_0003_final", "SALA_1_0001")],
        [("QUARTO", 2, 1), ("AREA_SERVICO", 1, 3), None])
-    eq("format_name", ambientes.format_name("QUARTO", 2, 1), "QUARTO_02_0001")
+    eq("format_name", rooms.format_name("QUARTO", 2, 1), "QUARTO_02_0001")
 
     for f in fails:
         print(f"FAIL {f}")

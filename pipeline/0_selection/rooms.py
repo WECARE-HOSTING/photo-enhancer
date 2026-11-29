@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """The canonical room vocabulary, and the filename built out of it.
 
-    ./_config/.venv/bin/python "0 - selection/ambientes.py"          # show the list
-    ./_config/.venv/bin/python "0 - selection/ambientes.py" "Sala Cobertura"
+    ./_config/.venv/bin/python "pipeline/0_selection/rooms.py"          # show the list
+    ./_config/.venv/bin/python "pipeline/0_selection/rooms.py" "Sala Cobertura"
 
 This module owns one thing: **what a photo is called.** The vocabulary lives in
-`../_config/Seletor/AMBIENTES.md`, read fresh on every run; this file turns a
+`../pipeline/0_selection/ROOMS.md`, read fresh on every run; this file turns a
 photographer's free text into a slug from that list, numbers the rooms, and reads
 and writes the per-shoot catalogue `ambientes.md`.
 
@@ -14,12 +14,12 @@ The name it produces travels untouched from here to `3 - completed/`:
     AMBIENTE _ NN _ NNNN .jpg           QUARTO_02_0001.jpg
     AMBIENTE _ NN _ NNNN _edit .jpg     QUARTO_02_0001_edit.jpg
 
-    AMBIENTE  a slug from AMBIENTES.md — uppercase, no digits
+    AMBIENTE  a slug from ROOMS.md — uppercase, no digits
     NN        which physical room of that kind, in walkthrough order
     NNNN      the photo within that room, assigned once the picks are known
 
-Nothing downstream renames it. `1 - edicao/enhance.py` only appends `_edit` and
-`2 - marca dagua/marca.py` only `_final`.
+Nothing downstream renames it. `pipeline/1_edit/enhance.py` only appends `_edit` and
+`pipeline/2_watermark/mark.py` only `_final`.
 """
 
 from __future__ import annotations
@@ -31,10 +31,10 @@ import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "_config"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "shared"))
 import paths  # noqa: E402
 
-AMBIENTES_PATH = paths.SELETOR_DIR / "AMBIENTES.md"
+AMBIENTES_PATH = paths.SELETOR_DIR / "ROOMS.md"
 
 # Three prompts, three questions, three blocks. Each runs from its own marker to
 # the next one in this list; the last runs to PROMPT_END.
@@ -69,12 +69,12 @@ UNKNOWN = "NAO_IDENTIFICADO"
 CATALOG_NAME = "ambientes.md"
 
 # Suffixes a result carries, longest first so `_edit_1` is tried before `_edit`.
-# Kept in step with `_config/stage.py`'s RESULT_MARKERS: a stem this fails to
+# Kept in step with `pipeline/shared/jobs.py`'s RESULT_MARKERS: a stem this fails to
 # strip returns None from parse_name, and every such photo collapses into one
 # unnamed section on the gate page.
 RESULT_SUFFIX_RE = re.compile(r"(_edit|_final|_enhanced)(_\d+)?$")
 
-# A property-code row in AMBIENTES.md, written the way a person describes the
+# A property-code row in ROOMS.md, written the way a person describes the
 # format rather than as a regex: `WC-N`, where `N` stands for the digits. Two
 # cells, so the vocabulary loop above — which wants three — skips these rows and
 # this one skips the vocabulary's.
@@ -82,7 +82,7 @@ CODE_ROW_RE = re.compile(r"^`(?P<prefix>[A-Za-z][A-Za-z_]{0,7})(?P<sep>[-_ ]?)N+
 
 
 class AmbientesError(Exception):
-    """AMBIENTES.md is missing or unusable. Fatal — there is no safe default."""
+    """ROOMS.md is missing or unusable. Fatal — there is no safe default."""
 
 
 def fold(s: str) -> str:
@@ -132,7 +132,7 @@ def format_name(ambiente: str, sala: int, n: int) -> str:
 
 @dataclass
 class Vocabulary:
-    """AMBIENTES.md, parsed. `synonyms` is (folded keyword, slug), longest first."""
+    """ROOMS.md, parsed. `synonyms` is (folded keyword, slug), longest first."""
     order: "list[str]" = field(default_factory=list)
     categories: "dict[str, str]" = field(default_factory=dict)
     synonyms: "list[tuple[str, str]]" = field(default_factory=list)
@@ -230,7 +230,7 @@ class Vocabulary:
 
 
 def load(path: "Path | None" = None) -> Vocabulary:
-    """Parse AMBIENTES.md. Raises AmbientesError with something actionable in it."""
+    """Parse ROOMS.md. Raises AmbientesError with something actionable in it."""
     path = path or AMBIENTES_PATH
     if not path.exists():
         raise AmbientesError(
@@ -282,7 +282,7 @@ def load(path: "Path | None" = None) -> Vocabulary:
 
 
 def _prompts(raw: str, path: Path) -> "dict[str, str]":
-    """Cut AMBIENTES.md into its three prompt blocks. Raises on a bad edit.
+    """Cut ROOMS.md into its three prompt blocks. Raises on a bad edit.
 
     Every marker has to be present and they have to appear in the order they are
     declared, because each block is delimited by the *next* one: a `SPLIT` block
@@ -402,7 +402,7 @@ class Row:
 
 HEADER = """# {shoot} — Ambientes
 
-_Written by `0 - selection/cull.py` on {stamp}. Vocabulary `AMBIENTES.md` \
+_Written by `pipeline/0_selection/cull.py` on {stamp}. Vocabulary `ROOMS.md` \
 `#{fingerprint}`._
 
 Which room every photograph in this shoot is of, and where that answer came from.
@@ -531,14 +531,14 @@ def main() -> None:
 
     labels = sys.argv[1:]
     if not labels:
-        print(f"{len(v.order)} ambiente(s) · AMBIENTES.md #{v.fingerprint}\n")
+        print(f"{len(v.order)} ambiente(s) · ROOMS.md #{v.fingerprint}\n")
         by_cat: "dict[str, list[str]]" = {}
         for slug in v.order:
             by_cat.setdefault(v.category(slug), []).append(slug)
         for cat, slugs in by_cat.items():
             print(f"  {cat:<14} {', '.join(slugs)}")
         print(f"\n{len(v.synonyms)} synonym(s). Try a label:\n"
-              '  ./_config/.venv/bin/python "0 - selection/ambientes.py" '
+              '  ./_config/.venv/bin/python "pipeline/0_selection/rooms.py" '
               '"Sala Cobertura" "Lavabo" "IMG_5501"')
         return
 

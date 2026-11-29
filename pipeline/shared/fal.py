@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """The trip to fal.ai, and the settings that govern it. Shared by both phases.
 
-    sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "_config"))
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "shared"))
     import fal
     data, mime, w, h, sent = fal.prepare_upload(photo)
     url = fal.upload(data, mime, file_name="photo.jpg")
 
-`1 - edicao/enhance.py` and `2 - retoque/retoque.py` make the same journey —
+`pipeline/1_edit/enhance.py` and `pipeline/1_edit/retouch.py` make the same journey —
 prepare, upload, submit, download — and differ only in **what they send**:
 phase 1 sends the source photo with a fixed prompt, phase 3 sends the edit plus
 the original with the human's own sentence. That difference is the whole point
@@ -18,7 +18,7 @@ stop being independent contracts — which is the reason they were split.
 
 **Every tunable is a constant in this file.** Model, quality, size, timeouts.
 Edit the constant; there are no flags to remember. (`WORKERS` is the exception
-and lives in `1 - edit/batch.py`, because how many photos run at once is that
+and lives in `pipeline/1_edit/batch.py`, because how many photos run at once is that
 script's concern, not the API's.)
 
 **This is also the only door to fal.ai.** `upload`, `subscribe`, `download`,
@@ -52,7 +52,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import paths  # noqa: E402
 
 DEFAULT_MODEL = "openai/gpt-image-2/edit"
-NUM_IMAGES = 1   # set to 2-3 while tuning PROMPT.md to see the spread; 1 for batches
+NUM_IMAGES = 1   # set to 2-3 while tuning ENHANCE_PROMPT.md to see the spread; 1 for batches
 QUALITY = "medium"            # gpt-image-2 family: auto / low / medium / high
 TARGET_LONG_EDGE = 2048       # gpt-image-2 family: always target ~2K output
 RESOLUTION = "2K"             # nano-banana family: 1K / 2K / 4K

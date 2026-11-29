@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Get a photographer's delivery onto disk, whole and verified.
 
-    ./_config/.venv/bin/python "0 - selection/fetch.py" ~/Downloads/CasaNirvana-001.zip
-    ./_config/.venv/bin/python "0 - selection/fetch.py" ~/Downloads/Casa\\ Nirvana/
-    ./_config/.venv/bin/python "0 - selection/fetch.py" "gdrive:Shoots/Casa Nirvana"
-    ./_config/.venv/bin/python "0 - selection/fetch.py" "https://drive.google.com/..."
+    ./_config/.venv/bin/python "pipeline/0_selection/fetch.py" ~/Downloads/CasaNirvana-001.zip
+    ./_config/.venv/bin/python "pipeline/0_selection/fetch.py" ~/Downloads/Casa\\ Nirvana/
+    ./_config/.venv/bin/python "pipeline/0_selection/fetch.py" "gdrive:Shoots/Casa Nirvana"
+    ./_config/.venv/bin/python "pipeline/0_selection/fetch.py" "https://drive.google.com/..."
 
 Builds `0 - selection/<name>/source/` out of whatever was sent — a folder, one
 zip, a pile of zips, a split archive, an rclone remote, a share link — and then
@@ -44,7 +44,7 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "_config"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "shared"))
 import paths  # noqa: E402
 
 SELECTION_DIR = paths.SELECTION_DIR
@@ -756,7 +756,7 @@ def write_report(job: Path, source: str, how: str, notes: "list[str]",
               "for the count and re-run with `--expect N` to turn this into a real "
               "check:", "",
               "```bash",
-              f'./_config/.venv/bin/python "0 - selection/fetch.py" \\',
+              f'./_config/.venv/bin/python "pipeline/0_selection/fetch.py" \\',
               f'    "{source}" --force --expect 450',
               "```", ""]
     elif len(photos) == expect:
@@ -851,7 +851,7 @@ def write_report(job: Path, source: str, how: str, notes: "list[str]",
     else:
         L += ["Nothing here has been judged, renamed, or resized. Next:", "",
               "```bash",
-              f'./_config/.venv/bin/python "0 - selection/cull.py" "{rel(job)}"',
+              f'./_config/.venv/bin/python "pipeline/0_selection/cull.py" "{rel(job)}"',
               "```", ""]
 
     (job / "fetch.md").write_text("\n".join(L), encoding="utf-8")
@@ -1030,7 +1030,7 @@ def main() -> None:
     if not verified and (any(s["alarm"] for s in seqs)
                          or (parts and parts["alarm"])):
         print("   Also read the warnings in fetch.md before going on.")
-    print(f"\nNext: ./_config/.venv/bin/python \"0 - selection/cull.py\" \"{rel(job)}\"")
+    print(f"\nNext: ./_config/.venv/bin/python \"pipeline/0_selection/cull.py\" \"{rel(job)}\"")
 
 
 if __name__ == "__main__":

@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 """The archive: its index, its `originais/`, and the two ways out of it.
 
-    ./_config/.venv/bin/python "3 - completed/archive.py" --reindex
-    ./_config/.venv/bin/python "3 - completed/archive.py" --check
-    ./_config/.venv/bin/python "3 - completed/archive.py" --return --job Job_0023
-    ./_config/.venv/bin/python "3 - completed/archive.py" --purge-source "0 - selection/Cobertura"
+    ./_config/.venv/bin/python "pipeline/3_delivery/deliver.py" --reindex
+    ./_config/.venv/bin/python "pipeline/3_delivery/deliver.py" --check
+    ./_config/.venv/bin/python "pipeline/3_delivery/deliver.py" --return --job Job_0023
+    ./_config/.venv/bin/python "pipeline/3_delivery/deliver.py" --purge-source "0 - selection/Cobertura"
 
 `3 - completed/` has no gate. Approving what is already home approves nothing;
 the only real decision left is *this one is wrong, send it back*, and that is
 `--return`.
 
-**`build_originais()` is called from `2 - marca dagua/batch.py`, before the job
+**`build_originais()` is called from `pipeline/2_watermark/batch.py`, before the job
 moves.** It has to be: once the folder is here, the process that knew which
 shoot it came from has exited. It lives in this file anyway because assembling
 the archive is this stage's business.
@@ -37,10 +37,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent / "_config"))
+sys.path.insert(0, str(HERE.parent / "shared"))
 import ledger  # noqa: E402
 import paths  # noqa: E402
-import stage  # noqa: E402
+import jobs  # noqa: E402
 
 ORIGINAIS = "originais"
 PICKED = "escolhidas"
@@ -56,9 +56,9 @@ SHOOT_RECORDS = ("picks.txt", "ambientes.md", "selection.md", "profile.md",
 INDEX_PATH = paths.COMPLETED_DIR / "index.md"
 INDEX_HEADER = """# Trabalhos concluídos
 
-_Uma linha por trabalho arquivado. Escrito por `2 - marca dagua/batch.py` quando
+_Uma linha por trabalho arquivado. Escrito por `pipeline/2_watermark/batch.py` quando
 você aprova um; reconstruído a partir das pastas com_
-`./_config/.venv/bin/python "3 - completed/archive.py" --reindex`.
+`./_config/.venv/bin/python "pipeline/3_delivery/deliver.py" --reindex`.
 
 | Job | Fotos | Shoot | Entregue como | Terminado |
 |---|---|---|---|---|
@@ -69,7 +69,7 @@ você aprova um; reconstruído a partir das pastas com_
 
 def shoot_of(job: Path) -> "Path | None":
     """The shoot this job came from, if it is still on disk."""
-    label = stage.job_field(job, "shoot")
+    label = jobs.job_field(job, "shoot")
     if not label:
         return None
     p = Path(label)
@@ -81,7 +81,7 @@ def shoot_of(job: Path) -> "Path | None":
 def build_originais(job: Path, emit=print) -> "Path | None":
     """Assemble `<job>/originais/`. Idempotent; refuses to overwrite a built one.
 
-    Called before the job leaves `2 - marca dagua/`. Never fatal: a job whose
+    Called before the job leaves the watermark stage. Never fatal: a job whose
     shoot has already been purged, or one from before this existed, still
     archives — it just archives without the delivery around it, and says so.
     """
@@ -103,14 +103,14 @@ def build_originais(job: Path, emit=print) -> "Path | None":
     (dest / UNPICKED).mkdir()
 
     n_pick = 0
-    for p in stage.photos_in(job):
+    for p in jobs.photos_in(job):
         shutil.copy2(p, dest / PICKED / p.name)
         n_pick += 1
 
     n_rest = 0
     if developed.is_dir():
         for p in sorted(developed.iterdir()):
-            if p.is_file() and p.suffix.lower() in stage.IMAGE_EXTS:
+            if p.is_file() and p.suffix.lower() in jobs.IMAGE_EXTS:
                 shutil.copy2(p, dest / UNPICKED / p.name)
                 n_rest += 1
     else:
@@ -133,8 +133,8 @@ def build_originais(job: Path, emit=print) -> "Path | None":
 # --------------------------------------------------------------------- index
 
 def job_row(job: Path) -> str:
-    label = stage.job_field(job, "dropped") or "—"
-    shoot = stage.job_field(job, "shoot") or "—"
+    label = jobs.job_field(job, "dropped") or "—"
+    shoot = jobs.job_field(job, "shoot") or "—"
     if shoot != "—":
         shoot = Path(shoot).name
     # The folder's own mtime is bumped by any later write inside it — a
@@ -146,7 +146,7 @@ def job_row(job: Path) -> str:
         or [f.stat().st_mtime for f in job.glob("*_enhanced*.jpg")] \
         or [job.stat().st_mtime]
     finished = datetime.fromtimestamp(max(stamps), timezone.utc).date()
-    return (f"| [{job.name}]({job.name}/) | {stage.photo_count(job)} | "
+    return (f"| [{job.name}]({job.name}/) | {jobs.photo_count(job)} | "
             f"{ledger.cell(shoot)} | {ledger.cell(label)} | {finished} |")
 
 
@@ -154,28 +154,28 @@ def archived_jobs() -> "list[Path]":
     if not paths.COMPLETED_DIR.exists():
         return []
     return sorted((p for p in paths.COMPLETED_DIR.iterdir()
-                   if p.is_dir() and stage.JOB_RE.match(p.name)),
+                   if p.is_dir() and jobs.JOB_RE.match(p.name)),
                   key=lambda p: p.name)
 
 
 def rebuild_index(quiet: bool = False) -> None:
     """Regenerate from the folders — they are the truth, the index a convenience."""
     paths.COMPLETED_DIR.mkdir(exist_ok=True)
-    jobs = archived_jobs()
-    text = INDEX_HEADER + "".join(job_row(j) + "\n" for j in jobs)
+    found = archived_jobs()
+    text = INDEX_HEADER + "".join(job_row(j) + "\n" for j in found)
 
     # Anything here that is not a job — older work, hand-made folders. The table
     # cannot describe it, and leaving it unmentioned makes the index look like a
     # complete picture of the folder when it is not.
     strays = sorted(p.name for p in paths.COMPLETED_DIR.iterdir()
-                    if p.is_dir() and not stage.JOB_RE.match(p.name)
+                    if p.is_dir() and not jobs.JOB_RE.match(p.name)
                     and p.name != "__pycache__")
     if strays:
         text += ("\nTambém aqui, fora da estrutura de trabalhos: "
                  + ", ".join(f"`{s}/`" for s in strays) + "\n")
     INDEX_PATH.write_text(text, encoding="utf-8")
     if not quiet:
-        print(f"index       {len(jobs)} trabalho(s) -> {paths.rel(INDEX_PATH)}")
+        print(f"index       {len(found)} trabalho(s) -> {paths.rel(INDEX_PATH)}")
 
 
 def add_to_index(job: Path) -> None:
@@ -233,10 +233,10 @@ def check() -> int:
         if not d.exists():
             continue
         for job in sorted(d.iterdir()):
-            if not (job.is_dir() and stage.JOB_RE.match(job.name)):
+            if not (job.is_dir() and jobs.JOB_RE.match(job.name)):
                 continue
             seen.setdefault(job.name, []).append(job)
-            photos = stage.photos_in(job)
+            photos = jobs.photos_in(job)
             where = paths.rel(d)
 
             # A job archived before this pipeline existed has no `_final` and
@@ -256,7 +256,7 @@ def check() -> int:
             # predates the completeness check and is history, not a mistake.
             if d is paths.COMPLETED_DIR and not (job / ORIGINAIS).is_dir() \
                     and not any(job.glob("*_final*.jpg")):
-                if not stage.job_field(job, "shoot"):
+                if not jobs.job_field(job, "shoot"):
                     legacy += 1
                     continue
                 problems.append(
@@ -271,14 +271,14 @@ def check() -> int:
                 problems.append(f"{where}/{job.name} não tem job.md — foi movido "
                                 "à mão sem os arquivos dele?")
             if d is paths.MARCA_DIR:
-                gaps = [p.stem for p in photos if not stage.result_of(job, p, "_edit")]
+                gaps = [p.stem for p in photos if not jobs.result_of(job, p, "_edit")]
                 if gaps:
                     problems.append(
                         f"{where}/{job.name} está na marca d'água mas {len(gaps)} "
                         f"foto(s) não têm `_edit` — voltou incompleto de "
                         f"{paths.rel(paths.EDIT_DIR)}")
             if d is paths.COMPLETED_DIR:
-                gaps = [p.stem for p in photos if not stage.result_of(job, p, "_final")]
+                gaps = [p.stem for p in photos if not jobs.result_of(job, p, "_final")]
                 if gaps:
                     problems.append(
                         f"{where}/{job.name} está arquivado mas {len(gaps)} "
@@ -334,11 +334,11 @@ def send_back(name: str) -> None:
     # back, so it travels too, and build_originais() will find it already there
     # and keep it rather than rebuilding from a shoot that may be gone.
     paths.MARCA_DIR.mkdir(exist_ok=True)
-    ledger.append(paths.COMPLETED_DIR, name, "left", stage.photo_count(job),
+    ledger.append(paths.COMPLETED_DIR, name, "left", jobs.photo_count(job),
                   f"-> `{paths.rel(dest)}` · devolvido")
     shutil.move(str(job), str(dest))
     drop_from_index(name)
-    ledger.append(paths.MARCA_DIR, name, "entered", stage.photo_count(dest),
+    ledger.append(paths.MARCA_DIR, name, "entered", jobs.photo_count(dest),
                   f"devolvido de `{paths.rel(paths.COMPLETED_DIR)}`")
     print(f"devolvido   {name} -> {paths.rel(dest)}")
     print("\n  " + paths.cmd(paths.MARCA_CODE_DIR / "batch.py", "--job", name))
@@ -366,17 +366,17 @@ def purge_source(shoot_arg: str) -> None:
     if not shoot.is_dir():
         sys.exit(f"error: não há shoot em {shoot_arg}")
 
-    jobs = [j for j in archived_jobs()
-            if Path(stage.job_field(j, "shoot") or "x").name == shoot.name]
-    if not jobs:
+    found = [j for j in archived_jobs()
+            if Path(jobs.job_field(j, "shoot") or "x").name == shoot.name]
+    if not found:
         sys.exit(f"error: nenhum trabalho arquivado aponta para «{shoot.name}».\n"
                  "       Só dá para apagar o bruto de um shoot cujo trabalho já "
                  f"esteja em {paths.rel(paths.COMPLETED_DIR)}/.\n"
                  "       Se ele ainda está em produção, o bruto ainda é preciso.")
 
-    covered = [j for j in jobs if (j / ORIGINAIS).is_dir()]
+    covered = [j for j in found if (j / ORIGINAIS).is_dir()]
     if not covered:
-        sys.exit(f"error: {', '.join(j.name for j in jobs)} veio deste shoot mas "
+        sys.exit(f"error: {', '.join(j.name for j in found)} veio deste shoot mas "
                  f"não tem `{ORIGINAIS}/`.\n       Nada foi guardado no arquivo, "
                  "então apagar o bruto perderia as fotos de vez.")
 
@@ -399,7 +399,7 @@ def purge_source(shoot_arg: str) -> None:
     print(f"  libera    {total:,.0f} MB\n")
     print("  Isto não tem volta. Uma foto descartada ainda poderá ser promovida")
     print("  a entrega a partir do arquivo, mas em 2400px, nunca mais no bruto.")
-    if len(jobs) == 1:
+    if len(found) == 1:
         print(f"  Também não será mais possível montar um segundo trabalho a "
               f"partir de «{shoot.name}».")
 
@@ -428,7 +428,7 @@ def main() -> None:
     ap.add_argument("--check", action="store_true",
                     help="does every job's contents agree with where it sits?")
     ap.add_argument("--return", dest="ret", action="store_true",
-                    help="send an archived job back to 2 - marca dagua/")
+                    help=f"send an archived job back to {paths.MARCA_DIR.name}/")
     ap.add_argument("--job", help="which job, for --return")
     ap.add_argument("--purge-source", metavar="SHOOT",
                     help="delete a shoot's camera originals once its work is "

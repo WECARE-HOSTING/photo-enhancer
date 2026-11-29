@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Turn a delivery into a shortlist you can actually look at.
 
-    ./_config/.venv/bin/python "0 - selection/cull.py" "0 - selection/Cobertura"
-    ./_config/.venv/bin/python "0 - selection/cull.py" "0 - selection/Cobertura" --workers 8
+    ./_config/.venv/bin/python "pipeline/0_selection/cull.py" "0 - selection/Cobertura"
+    ./_config/.venv/bin/python "pipeline/0_selection/cull.py" "0 - selection/Cobertura" --workers 8
 
 Reads every file in the shoot's `source/`, writes a proxy for each, groups them
 into scenes, measures what the pixels say, and lays the result out as
@@ -27,7 +27,7 @@ Nothing is deleted and nothing is hidden. A frame this script ranks last is
 still on the sheet, because a rule that is right nine times out of ten is still
 wrong once, and the tenth photo might be the only one showing the sofa bed.
 
-Rules and thresholds: `../_config/Seletor/RULES.md`. Per-file measurement:
+Rules and thresholds: `RULES.md`. Per-file measurement:
 `ingest.py`. Stage contract: `CONTEXT.md`.
 """
 
@@ -47,14 +47,14 @@ from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "_config"))
-import ambientes  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "shared"))
+import rooms  # noqa: E402
 import fal  # noqa: E402
 import gate  # noqa: E402
 import ingest  # noqa: E402
 import paths  # noqa: E402
 import serve  # noqa: E402
-from ambientes import fold  # noqa: E402 — one owner for accent-insensitive keys
+from rooms import fold  # noqa: E402 — one owner for accent-insensitive keys
 
 # Where the shoots are, which is not always where this script is — see
 # `paths.py`, "Two roots". The script's own folder is `paths.SELECTION_CODE_DIR`.
@@ -104,7 +104,7 @@ MAX_BRACKET_SIZE = 9
 PHASH_MAX_DISTANCE = 12
 
 # Geometry thresholds, the room quota, and the vision prompt all live in
-# `../_config/Seletor/RULES.md` — see `load_rules()`. Nothing is duplicated here
+# `RULES.md` — see `load_rules()`. Nothing is duplicated here
 # on purpose: two copies of a threshold is one copy that goes stale, and the copy
 # that goes stale is always the one someone is reading.
 
@@ -134,7 +134,7 @@ NUMBERED_FOLDER_RE = re.compile(r"^(?P<order>\d{1,2})_(?P<name>.+)$")
 
 # --- the rules file ----------------------------------------------------------
 # The one tuning surface, read fresh every run so an edit lands immediately —
-# exactly what `enhance.py` does with `PROMPT.md`. Nothing below is duplicated in
+# exactly what `enhance.py` does with `ENHANCE_PROMPT.md`. Nothing below is duplicated in
 # code: if the file is missing or malformed the run stops, rather than quietly
 # falling back to constants that would then disagree with the documentation.
 RULES_PATH = paths.SELETOR_DIR / "RULES.md"
@@ -171,7 +171,7 @@ class Rules:
         """Expansion priority for a category name.
 
         The way in, now that the room's category comes from the canonical ambiente
-        in `AMBIENTES.md` rather than from matching this file's keywords against
+        in `ROOMS.md` rather than from matching this file's keywords against
         free text. Which rooms get the spare slots is still decided here — this
         file stays the one tuning surface for the quota.
         """
@@ -382,7 +382,7 @@ class Scene:
     flags: "list[str]" = field(default_factory=list)
     warns: "list[str]" = field(default_factory=list)
 
-    # The canonical room name, from `AMBIENTES.md` — this is what the delivered
+    # The canonical room name, from `ROOMS.md` — this is what the delivered
     # filename is built from, so it is the one field here that a client ever sees.
     # `room` above stays the photographer's own words, kept for the catalogue and
     # for the sheet's headings; it is evidence, not the answer.
@@ -456,7 +456,7 @@ def rel(p: Path) -> str:
 # --------------------------------------------------------------- room parsing
 
 def parse_labels(photo: Path, source_dir: Path,
-                 vocab: "ambientes.Vocabulary | None" = None) -> "tuple[str|None, int|None, str|None, str|None, int|None]":
+                 vocab: "rooms.Vocabulary | None" = None) -> "tuple[str|None, int|None, str|None, str|None, int|None]":
     """Pull (room, room_order, shot, area, area_order) out of the path.
 
     Free and exact when the photographer numbers their files, which is common
@@ -518,7 +518,7 @@ def parse_labels(photo: Path, source_dir: Path,
 
 def profile_delivery(photos: "list[Path]", source: Path,
                      workers: int = WORKERS,
-                     vocab: "ambientes.Vocabulary | None" = None) -> Profile:
+                     vocab: "rooms.Vocabulary | None" = None) -> Profile:
     """Decide what kind of delivery this is, from headers and names only.
 
     Order matters. Format wins first — a folder of negatives has to be developed
@@ -631,7 +631,7 @@ def _probe_quietly(path: Path) -> "ingest.Facts | None":
 def write_profile(job: Path, p: Profile) -> Path:
     """Write `profile.md` — the delivery's own description of itself."""
     L = [f"# {job.name} — delivery profile", "",
-         f"_Written by `0 - selection/cull.py`. Override with `--type`._", "",
+         f"_Written by `pipeline/0_selection/cull.py`. Override with `--type`._", "",
          f"## Type {p.kind} — {p.label}", ""]
     L += [f"- {w}" for w in p.why]
     L += ["", "## Measured", "",
@@ -862,7 +862,7 @@ class RoomGroup:
 
     # One group is one physical room, so the canonical name and its index belong
     # here rather than on every scene inside it.
-    ambiente: str = ambientes.UNKNOWN
+    ambiente: str = rooms.UNKNOWN
     sala_idx: int = 1
     ambiente_source: str = ""
     ambiente_note: str = ""
@@ -934,7 +934,7 @@ def labels_distinguish(scenes: "list[Scene]") -> "set[tuple]":
 
 
 def group_rooms(scenes: "list[Scene]", rules: Rules,
-                vocab: "ambientes.Vocabulary | None" = None,
+                vocab: "rooms.Vocabulary | None" = None,
                 prior: "dict | None" = None) -> "list[RoomGroup]":
     """Group scenes into physical rooms, in walkthrough order, best cluster first.
 
@@ -1008,7 +1008,7 @@ def group_rooms(scenes: "list[Scene]", rules: Rules,
         if not prior:
             return s.sala_hint
         row = next((prior[k] for k in
-                    (ambientes.fold_name(f.path.name) for f in s.frames)
+                    (rooms.fold_name(f.path.name) for f in s.frames)
                     if k in prior), None)
         if not row or row.edited:
             return s.sala_hint
@@ -1056,7 +1056,7 @@ def group_rooms(scenes: "list[Scene]", rules: Rules,
         room = room or lead.room or ""
         out.append(RoomGroup(room=room, area=area or None, priority=priority,
                              category=category, clusters=clusters,
-                             ambiente=ambiente or ambientes.UNKNOWN,
+                             ambiente=ambiente or rooms.UNKNOWN,
                              ambiente_source=lead.ambiente_source,
                              ambiente_note=lead.ambiente_note))
     if not vocab:
@@ -1065,7 +1065,7 @@ def group_rooms(scenes: "list[Scene]", rules: Rules,
     # Numbered on the walkthrough order above — the first bedroom the photographer
     # entered is QUARTO_01 — and only then reordered so every room of one ambiente
     # sits together under one heading.
-    ambientes.number_rooms(out)
+    rooms.number_rooms(out)
 
     # Gathering the ambientes does cost something: the strategy document wants each
     # bedroom followed immediately by its own ensuite, and this separates them. It
@@ -1156,12 +1156,12 @@ def allocate(groups: "list[RoomGroup]", rules: Rules,
 def write_contact_sheet(job: Path, groups: "list[RoomGroup]", prof: Profile,
                         rules: Rules, story: dict, elapsed: float,
                         note: str = "",
-                        vocab: "ambientes.Vocabulary | None" = None) -> Path:
+                        vocab: "rooms.Vocabulary | None" = None) -> Path:
     """One self-contained HTML file: proxies by relative path, click to pick.
 
     HTML rather than markdown because the work here is comparing and toggling,
     not reading. Opened from the disk it hands `picks.txt` back through the
-    clipboard; opened from `_config/serve.py` the same text is written for you.
+    clipboard; opened from `pipeline/shared/serve.py` the same text is written for you.
     Either way the bytes come out of `picksText()` — the page composes nothing
     of its own, and a download landing in ~/Downloads would be worse than both.
 
@@ -1230,7 +1230,7 @@ def write_contact_sheet(job: Path, groups: "list[RoomGroup]", prof: Profile,
 
     # `</` is the one sequence that would end the script element early and let the
     # catalogue's own text out into the document. JSON escaping does not cover it.
-    catalog_path = job / ambientes.CATALOG_NAME
+    catalog_path = job / rooms.CATALOG_NAME
     payload = json.dumps({
         "catalog": catalog_path.read_text(encoding="utf-8")
                    if catalog_path.exists() else "",
@@ -1257,7 +1257,7 @@ def write_contact_sheet(job: Path, groups: "list[RoomGroup]", prof: Profile,
         note=f"<p class=\"note\">{note}</p>" if note else "",
         body="\n".join(rows),
         payload=payload,
-        catalog_name=ambientes.CATALOG_NAME,
+        catalog_name=rooms.CATALOG_NAME,
         # Injected, never pasted in: this template doubles every literal CSS
         # brace for `.format()`, and gate.py's stylesheets do not.
         serve_css=gate.SERVE_CSS,
@@ -1772,8 +1772,8 @@ def main() -> None:
     except RulesError as e:
         sys.exit(f"error: {e}")
     try:
-        vocab = ambientes.load()
-    except ambientes.AmbientesError as e:
+        vocab = rooms.load()
+    except rooms.AmbientesError as e:
         sys.exit(f"error: {e}")
 
     job = find_shoot(args.shoot)
@@ -1923,16 +1923,16 @@ def main() -> None:
     # sheet with every room blank. Which meant there was no cheap way to re-run
     # after correcting the catalogue: the correction could only be applied by the
     # pass you were trying to avoid paying for.
-    prior = ambientes.read_catalog(job)
+    prior = rooms.read_catalog(job)
     if prior:
         print(f"catalogue   {len(prior)} row(s) read from "
-              f"{ambientes.CATALOG_NAME} — your edits there win")
+              f"{rooms.CATALOG_NAME} — your edits there win")
 
     provisional = group_rooms(scenes, rules)        # batches for the classifier
     if args.no_classify:
         kept = apply_catalog(scenes, prior, only_edited=False)
         print("\nambientes   not verified (--no-classify) — "
-              + (f"{kept} name(s) kept from {ambientes.CATALOG_NAME}, unchecked "
+              + (f"{kept} name(s) kept from {rooms.CATALOG_NAME}, unchecked "
                  "against\n            the pictures"
                  if kept else
                  "the room names are the filenames'\n            word, unchecked "
@@ -2094,15 +2094,15 @@ def main() -> None:
     print(f"ambientes   {len(by_ambiente)} ambiente(s) over {len(groups)} room(s): "
           + ", ".join(f"{a}×{n}" if n > 1 else a
                       for a, n in sorted(by_ambiente.items()))[:300])
-    unknown = [g.name for g in groups if g.ambiente == ambientes.UNKNOWN]
+    unknown = [g.name for g in groups if g.ambiente == rooms.UNKNOWN]
     if unknown:
         print(f"            !! {len(unknown)} room(s) could not be named: "
               f"{', '.join(unknown[:6])}\n"
               f"               name them by hand in {rel(catalog)}, or add the "
-              f"photographer's word to\n               {rel(ambientes.AMBIENTES_PATH)}")
+              f"photographer's word to\n               {rel(rooms.AMBIENTES_PATH)}")
     print(f"flagged     {len(flagged)} scene(s) hit a hard rule")
     print(f"rules       #{rules.fingerprint}  {rel(RULES_PATH)}")
-    print(f"vocabulary  #{vocab.fingerprint}  {rel(ambientes.AMBIENTES_PATH)}")
+    print(f"vocabulary  #{vocab.fingerprint}  {rel(rooms.AMBIENTES_PATH)}")
 
     if prof.curate:
         lo, hi = story["target"]
@@ -2120,7 +2120,7 @@ def main() -> None:
         if unmatched:
             print(f"            !! {len(unmatched)} room(s) fell to default priority: "
                   f"{', '.join(unmatched[:6])}\n"
-                  f"               their categoria in {rel(ambientes.AMBIENTES_PATH)} "
+                  f"               their categoria in {rel(rooms.AMBIENTES_PATH)} "
                   f"has no priority row in\n               {rel(RULES_PATH)}")
         if size_warning:
             print(f"            !! {size_warning}")
@@ -2131,7 +2131,7 @@ def main() -> None:
     print(f"sheet       {rel(sheet)}   ({elapsed:.0f}s)")
     print(f"\nOpen it:  open \"{sheet}\"")
     print("Then tick, copy picks.txt into the shoot folder, and run:\n"
-          f'  ./_config/.venv/bin/python "0 - selection/develop.py" "{rel(job)}"')
+          f'  ./_config/.venv/bin/python "pipeline/0_selection/develop.py" "{rel(job)}"')
     serve_gate(job, args.serve, len(scenes))
 
 
@@ -2146,12 +2146,12 @@ def gate_actions(job: Path) -> "dict[str, serve.Action]":
     return {a.name: a for a in (
         serve.Action("save_picks", "Salvar picks.txt", writes="picks.txt",
                      note="grava as escolhas e para aí"),
-        serve.Action("save_ambientes", f"Salvar {ambientes.CATALOG_NAME}",
-                     writes=ambientes.CATALOG_NAME,
+        serve.Action("save_ambientes", f"Salvar {rooms.CATALOG_NAME}",
+                     writes=rooms.CATALOG_NAME,
                      note="grava as correções de cômodo e para aí"),
         # `--no-classify` is what keeps this button free. Without it cull.py
         # asks the pictures about every photograph, one paid call each.
-        serve.Action("recull", "Salvar e re-cortar", writes=ambientes.CATALOG_NAME,
+        serve.Action("recull", "Salvar e re-cortar", writes=rooms.CATALOG_NAME,
                      script=me, args=(rel(job), "--no-classify", "--no-serve"),
                      note="re-agrupa e re-corta a cota com os cômodos que você "
                           "corrigiu — de graça, não pergunta nada ao modelo"),
@@ -2170,7 +2170,7 @@ def serve_gate(job: Path, allowed: bool, scenes: int) -> None:
               title=job.name, counts={"cenas": scenes})
 
 
-def name_rooms(scenes: "list[Scene]", vocab: "ambientes.Vocabulary") -> int:
+def name_rooms(scenes: "list[Scene]", vocab: "rooms.Vocabulary") -> int:
     """The free pass: the photographer's own label, mapped to the vocabulary.
 
     Runs before anything is uploaded and gets most of the delivery right on its
@@ -2210,7 +2210,7 @@ def apply_catalog(scenes: "list[Scene]", prior: dict, only_edited: bool) -> int:
     landed = 0
     for s in scenes:
         row = next((prior[k] for k in
-                    (ambientes.fold_name(f.path.name) for f in s.frames)
+                    (rooms.fold_name(f.path.name) for f in s.frames)
                     if k in prior), None)
         if not row or (only_edited and not row.edited):
             continue
@@ -2257,7 +2257,7 @@ def apply_picks(scenes: "list[Scene]", shoot: Path) -> int:
 
 
 def classify_rooms(job: Path, groups: "list[RoomGroup]",
-                   vocab: "ambientes.Vocabulary", model: "str | None",
+                   vocab: "rooms.Vocabulary", model: "str | None",
                    workers: int, prior: dict) -> "tuple[bool, str]":
     """Check every room's name against the pictures. Returns (verified, note).
 
@@ -2283,7 +2283,7 @@ def classify_rooms(job: Path, groups: "list[RoomGroup]",
     settled, todo = [], []
     for g in groups:
         frames = [f for c in g.clusters for s in c for f in s.frames]
-        rows = [prior.get(ambientes.fold_name(f.path.name)) for f in frames]
+        rows = [prior.get(rooms.fold_name(f.path.name)) for f in frames]
         edited = {r.ambiente for r in rows if r and r.edited}
         if len(edited) == 1 and all(r and r.edited for r in rows):
             settled.append((g, rows[0]))
@@ -2304,7 +2304,7 @@ def classify_rooms(job: Path, groups: "list[RoomGroup]",
                        "filenames said.")
     if not todo:
         print(f"\nambientes   all {len(settled)} room(s) already settled in "
-              f"{ambientes.CATALOG_NAME} — nothing to verify")
+              f"{rooms.CATALOG_NAME} — nothing to verify")
         return True, ""
 
     model = model or vision_mod.CLASSIFY_MODEL
@@ -2399,7 +2399,7 @@ def classify_rooms(job: Path, groups: "list[RoomGroup]",
                     # Checked and unanswerable is not the same as unchecked, and
                     # `Origem` is where the two are told apart: `none` says no
                     # answer stands behind this name, so the sheet asks you.
-                    answer, note, source = (ambientes.UNKNOWN,
+                    answer, note, source = (rooms.UNKNOWN,
                                             f"não foi possível classificar: {why}",
                                             "none")
                     break
@@ -2418,9 +2418,9 @@ def classify_rooms(job: Path, groups: "list[RoomGroup]",
     for g in groups:
         for cluster in g.clusters:
             for s in cluster:
-                row = next((prior[ambientes.fold_name(f.path.name)]
+                row = next((prior[rooms.fold_name(f.path.name)]
                             for f in s.frames
-                            if ambientes.fold_name(f.path.name) in prior), None)
+                            if rooms.fold_name(f.path.name) in prior), None)
                 if row and row.edited and row.ambiente != s.ambiente:
                     # `ambiente_visto` keeps what the check just saw, so the gap
                     # that marks this as yours is still there on the next run.
@@ -2434,7 +2434,7 @@ def classify_rooms(job: Path, groups: "list[RoomGroup]",
                 and not results[id(g)].per_image]
     print(f"ambientes   {corrected} of {len(labelled)} label(s) corrected · "
           f"{moved} photo(s) named individually"
-          + (f" · {unnamed} left {ambientes.UNKNOWN}" if unnamed else "")
+          + (f" · {unnamed} left {rooms.UNKNOWN}" if unnamed else "")
           + (f" · {split} extra room(s) found in unsorted folders" if split else "")
           + f" · {calls} call(s) · {time.time() - t0:.0f}s"
           + (f" · {len(failed)} room(s) unverified" if failed else ""))
@@ -2448,7 +2448,7 @@ def classify_rooms(job: Path, groups: "list[RoomGroup]",
                  "one, one call each. ")
     if unnamed:
         note += (f"<b>{unnamed} could not be named at all</b> and are sitting under "
-                 f"<code>{ambientes.UNKNOWN}</code> — set them yourself below, "
+                 f"<code>{rooms.UNKNOWN}</code> — set them yourself below, "
                  "because an unnamed photo is delivered under that word. ")
     if failed:
         note += ("Could not be checked, so kept the filename's word: "
@@ -2456,7 +2456,7 @@ def classify_rooms(job: Path, groups: "list[RoomGroup]",
     return True, note.strip()
 
 
-def split_ambientes(scenes: "list[Scene]", vocab: "ambientes.Vocabulary",
+def split_ambientes(scenes: "list[Scene]", vocab: "rooms.Vocabulary",
                     model: "str | None", workers: int, prior: dict) -> str:
     """Work out which photographs of one kind of room are the *same* room.
 
@@ -2486,13 +2486,13 @@ def split_ambientes(scenes: "list[Scene]", vocab: "ambientes.Vocabulary",
     # `Piscina`, and those are two pools whatever a model makes of the pictures.
     by_ambiente: "dict[tuple, list[Scene]]" = defaultdict(list)
     for s in scenes:
-        if s.ambiente and s.ambiente != ambientes.UNKNOWN:
+        if s.ambiente and s.ambiente != rooms.UNKNOWN:
             by_ambiente[(s.area or "", s.ambiente)].append(s)
 
     def settled(s: "Scene") -> bool:
         """True when `ambientes.md` already answers this photograph's room number."""
         row = next((prior[k] for k in
-                    (ambientes.fold_name(f.path.name) for f in s.frames)
+                    (rooms.fold_name(f.path.name) for f in s.frames)
                     if k in prior), None)
         return bool(row) and not row.edited and row.ambiente == s.ambiente
 
@@ -2661,7 +2661,7 @@ def run_vision(job: Path, groups: "list[RoomGroup]", rules: Rules,
 
 
 def write_catalog(job: Path, groups: "list[RoomGroup]",
-                  vocab: "ambientes.Vocabulary", verified: bool) -> Path:
+                  vocab: "rooms.Vocabulary", verified: bool) -> Path:
     """`ambientes.md` — what room every file is of, and where that answer came from.
 
     Written in walkthrough order, one row per source file rather than per scene, so
@@ -2674,7 +2674,7 @@ def write_catalog(job: Path, groups: "list[RoomGroup]",
         for cluster in g.clusters:
             for s in cluster:
                 for f in s.frames:
-                    rows.append(ambientes.Row(
+                    rows.append(rooms.Row(
                         ambiente=s.ambiente or g.ambiente,
                         visto=s.ambiente_visto or "",
                         sala=g.sala_idx,
@@ -2682,7 +2682,7 @@ def write_catalog(job: Path, groups: "list[RoomGroup]",
                         filename=f.path.name,
                         source=s.ambiente_source or "none",
                         note=s.ambiente_note))
-    dest = ambientes.write_catalog(job, rows, vocab.fingerprint, verified,
+    dest = rooms.write_catalog(job, rows, vocab.fingerprint, verified,
                                    datetime.now().strftime("%Y-%m-%d %H:%M"))
     print(f"ambientes   {rel(dest)}")
     return dest
@@ -2700,7 +2700,7 @@ def write_selection(job: Path, groups: "list[RoomGroup]", rules: Rules,
     total = sum(len(v.picks) for v in verdicts.values() if v.ok)
     L = [f"# {job.name} — selection", "",
          f"_{total} photo(s) proposed by `{model}` against "
-         f"`_config/Seletor/RULES.md` `#{rules.fingerprint}`. "
+         f"`pipeline/0_selection/RULES.md` `#{rules.fingerprint}`. "
          "Edit freely — this file is a record, not a lock._", "",
          "Rooms are in the order the photographer numbered them, which is the order "
          "they walked the property, and that is the gallery order.", ""]

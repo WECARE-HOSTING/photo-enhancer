@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Where the four stages are, and how to spell a command that runs one.
 
-    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "_config"))
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "shared"))
     import paths
 
 Every script in this project imports this. Nothing else in the codebase may
@@ -48,7 +48,9 @@ import shlex
 import sys
 from pathlib import Path
 
-CODE_ROOT = Path(__file__).resolve().parent.parent
+CODE_ROOT = Path(__file__).resolve().parent.parent.parent
+PIPELINE_DIR = CODE_ROOT / "pipeline"
+SHARED_DIR = PIPELINE_DIR / "shared"
 CONFIG_DIR = CODE_ROOT / "_config"
 
 # What `PE_ROOT` held when this module was imported. Kept because "was it set"
@@ -88,15 +90,17 @@ DATA_ROOT = _data_root()
 #
 # Written once, on the code side, because that is where the folders always
 # exist; the data side takes the same names under its own root.
-SELECTION_CODE_DIR = CODE_ROOT / "0 - selection"
-EDIT_CODE_DIR = CODE_ROOT / "1 - edit"
-MARCA_CODE_DIR = CODE_ROOT / "2 - marca dagua"
-COMPLETED_CODE_DIR = CODE_ROOT / "3 - completed"
+SELECTION_CODE_DIR = PIPELINE_DIR / "0_selection"
+EDIT_CODE_DIR = PIPELINE_DIR / "1_edit"
+MARCA_CODE_DIR = PIPELINE_DIR / "2_watermark"
+COMPLETED_CODE_DIR = PIPELINE_DIR / "3_delivery"
 
-SELECTION_DIR = DATA_ROOT / SELECTION_CODE_DIR.name
-EDIT_DIR = DATA_ROOT / EDIT_CODE_DIR.name
-MARCA_DIR = DATA_ROOT / MARCA_CODE_DIR.name
-COMPLETED_DIR = DATA_ROOT / COMPLETED_CODE_DIR.name
+# P1b: code and data no longer share folder names. The data folders keep their
+# v1 names until the data layout changes.
+SELECTION_DIR = DATA_ROOT / "0 - selection"
+EDIT_DIR = DATA_ROOT / "1 - edit"
+MARCA_DIR = DATA_ROOT / "2 - marca dagua"
+COMPLETED_DIR = DATA_ROOT / "3 - completed"
 
 # The three that hold Job_NNNN folders. `0 - selection/` holds shoots, not
 # jobs — it is the one stage that receives and keeps.
@@ -107,12 +111,12 @@ STAGE_DIRS = (SELECTION_DIR, *JOB_DIRS)
 # job: a `Job_NNNN/` stays whole in `1 - edit/` with its photo, its `_edit` and
 # its `_log` side by side, because stages 2 and 3 find files by name in the job
 # folder and splitting it would hide them. Code, so they stay with the code.
-EDICAO_DIR = EDIT_CODE_DIR / "1 - edicao"   # phase 1 — one fixed prompt, every photo
-RETOQUE_DIR = EDIT_CODE_DIR / "2 - retoque"  # phase 3 — one free instruction, one photo
+EDICAO_DIR = EDIT_CODE_DIR   # phase 1 — one fixed prompt, every photo
+RETOQUE_DIR = EDIT_CODE_DIR # phase 3 — one free instruction, one photo
 
 DROP_DIR = SELECTION_DIR / "drop"
 LOGOS_DIR = CONFIG_DIR / "logos"
-SELETOR_DIR = CONFIG_DIR / "Seletor"
+SELETOR_DIR = SELECTION_CODE_DIR
 
 VENV_PY = "./_config/.venv/bin/python"
 

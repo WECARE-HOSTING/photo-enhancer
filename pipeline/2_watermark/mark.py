@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """Put the WeCare mark on one photo, in the corner, legible over whatever is there.
 
-    ./_config/.venv/bin/python "2 - marca dagua/marca.py" "2 - marca dagua/Job_0023/SALA_01_0001_edit.jpg"
-    ./_config/.venv/bin/python "2 - marca dagua/marca.py" <photo> --variant claro
+    ./_config/.venv/bin/python "pipeline/2_watermark/mark.py" "<watermark job>/Job_0023/SALA_01_0001_edit.jpg"
+    ./_config/.venv/bin/python "pipeline/2_watermark/mark.py" <photo> --variant claro
 
 Reads `<name>_edit.jpg`, writes `<name>_final.jpg` beside it. The API's output is
 never touched, which is what makes re-marking free: change a number below, run
 `batch.py --rebrand`, and the whole job is redone in seconds without another
 fal.ai call.
 
-**The mark could not be asked of the model.** `PROMPT.md` forbids adding anything
+**The mark could not be asked of the model.** `ENHANCE_PROMPT.md` forbids adding anything
 to a room, and merely naming a watermark in a prompt trips fal's content policy —
 the request is rejected before it reaches the model. Compositing locally is the
 only route compatible with the stage's contract.
@@ -68,14 +68,14 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageFilter
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "_config"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "shared"))
 import paths  # noqa: E402
 
 # `claro` and `escuro` name the INK, not the background. The black one goes on a
 # light wall; the white one goes on a dark room. Reading these backwards is the
 # obvious mistake and the reason this comment is here.
-LOGO_DARK_INK = paths.LOGOS_DIR / "logo preto.png"
-LOGO_LIGHT_INK = paths.LOGOS_DIR / "logo branco.png"
+LOGO_DARK_INK = paths.LOGOS_DIR / "logo-dark.png"
+LOGO_LIGHT_INK = paths.LOGOS_DIR / "logo-light.png"
 
 # Fractions of the photo's LONG EDGE, not its height. Scaling by height would
 # give a portrait photo a mark 33% bigger than a landscape one in the same

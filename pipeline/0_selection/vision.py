@@ -5,7 +5,7 @@ photographs of it are best.
 Called by `cull.py`. Standalone, it runs the ranking for one room so a prompt
 change can be judged for a few cents instead of a whole delivery:
 
-    ./_config/.venv/bin/python "0 - selection/vision.py" "0 - selection/Cobertura" --room Cozinha
+    ./_config/.venv/bin/python "pipeline/0_selection/vision.py" "0 - selection/Cobertura" --room Cozinha
 
 **Three questions, and the unit of a call is different for each**, because what
 has to be in view to answer differs:
@@ -41,9 +41,9 @@ only meaningful *relative to the same subject* — a sharp photograph of a plain
 wall scores below a soft one of a bookcase — so it ranks frames within one angle
 and is never quoted as a quality.
 
-The ranking instructions live in `../_config/Seletor/RULES.md` between its
+The ranking instructions live in `RULES.md` between its
 `===== VISION PROMPT` markers, alongside the quota they have to respect. The
-three naming instructions live in `AMBIENTES.md`, one block per question. Nothing
+three naming instructions live in `ROOMS.md`, one block per question. Nothing
 about what makes a good photograph, or about what makes a room, is hard-coded
 here.
 """
@@ -62,15 +62,15 @@ from pathlib import Path
 
 from PIL import Image
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "_config"))
-import ambientes  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "shared"))
+import rooms  # noqa: E402
 import fal  # noqa: E402  — the only door to fal.ai; this file never opens another
 import paths  # noqa: E402
 
 # The one name this file needs from the vocabulary, and it must be *the* one: an
-# unknown that does not match `AMBIENTES.md`'s row is not a valid answer anywhere
+# unknown that does not match `ROOMS.md`'s row is not a valid answer anywhere
 # downstream.
-UNKNOWN_SLUG = ambientes.UNKNOWN
+UNKNOWN_SLUG = rooms.UNKNOWN
 
 VISION_ENDPOINT = "fal-ai/any-llm/vision"
 
@@ -583,7 +583,7 @@ def _name_each(out: Classification, label, mapped, scenes: "list", vocab,
         slug = _valid_slug(data["ambiente"], vocab)
         if slug is None:
             return key, None, (f"model answered `{str(data['ambiente'])[:24]}`, "
-                               "which is not in AMBIENTES.md")
+                               "which is not in ROOMS.md")
         # `why` ties the evidence to the name and is what the contact sheet shows;
         # `vejo` is the bare list of fixtures, and stands in when the model skipped
         # the sentence. Between them the reviewer can see *why* a photograph was
@@ -650,7 +650,7 @@ def _confirm_one(out: Classification, label, mapped: str, scenes: "list", vocab,
         slug = _valid_slug(data["ambiente"], vocab)
         if slug is None:
             out.note = (f"model answered `{str(data['ambiente'])[:24]}`, which is not "
-                        "in AMBIENTES.md — ignored")
+                        "in ROOMS.md — ignored")
             continue
         votes.append(slug)
         # Kept per slug, not per call, so the sentence that survives is the one

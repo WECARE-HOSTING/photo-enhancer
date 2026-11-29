@@ -27,7 +27,7 @@ Every decision comes back as one file beside the page: `gate.txt`. Stage 0 keeps
 "these 3 of 63 go back" — but both are read by `parse()`.
 
 A page opened from the disk cannot write that file, so it puts the text on your
-clipboard and you paste it. A page opened from `_config/serve.py` sends the same
+clipboard and you paste it. A page opened from `pipeline/shared/serve.py` sends the same
 text to the server, which writes it for you and can run the next command. Both
 routes exist on every page and produce the same bytes: the producing function is
 the same one either way, and `SERVE_JS` calls it rather than composing anything
@@ -313,7 +313,7 @@ def repeats(job_dir: Path, stage: str, marks: "list[Mark]") -> "list[str]":
     """Photos going back that have already gone back at this stage before.
 
     A photo failing the same way twice is not a re-run problem — it is a
-    `PROMPT.md` problem, and the fix applies to every future photo rather than
+    `ENHANCE_PROMPT.md` problem, and the fix applies to every future photo rather than
     to this one. Cheap to detect inside a job; deliberately not tallied across
     jobs, which would be a taxonomy invented before the first real comment.
     """
@@ -527,7 +527,7 @@ paint();
 
 # --------------------------------------------------------- the server, if any
 #
-# `_config/serve.py` is the other half of this. When the page is opened from it
+# `pipeline/shared/serve.py` is the other half of this. When the page is opened from it
 # rather than from the disk, these buttons appear beside the clipboard ones and
 # do the pasting and the typing for you. Under `file://` they never appear, and
 # nothing on this page changes at all — the first line of `srvProbe()` is the

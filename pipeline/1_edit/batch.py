@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Run the job waiting in `1 - edit/` through fal.ai, then stop and wait for you.
 
-    ./_config/.venv/bin/python "1 - edit/batch.py"
-    ./_config/.venv/bin/python "1 - edit/batch.py" --job Job_0023 --workers 6
-    ./_config/.venv/bin/python "1 - edit/batch.py" --rework    # redo what you marked
-    ./_config/.venv/bin/python "1 - edit/batch.py" --approve   # -> 2 - marca dagua/
+    ./_config/.venv/bin/python "pipeline/1_edit/batch.py"
+    ./_config/.venv/bin/python "pipeline/1_edit/batch.py" --job Job_0023 --workers 6
+    ./_config/.venv/bin/python "pipeline/1_edit/batch.py" --rework    # redo what you marked
+    ./_config/.venv/bin/python "pipeline/1_edit/batch.py" --approve   # -> the watermark stage
 
-One job at a time. It arrives from `0 - selection/develop.py` with its photos
+One job at a time. It arrives from `pipeline/0_selection/develop.py` with its photos
 already named — `SALA_01_0001.jpg` — and every result is written back into the
 same folder under the same name plus `_edit`, so the job stays one bundle:
 source, edit and log side by side. Nothing is renamed at this stage.
@@ -28,11 +28,11 @@ answer. So a finished run writes `review-edit.html` and stops:
     (look at it)        mark what is not good enough, write why, Copiar -> gate.txt
     batch.py --rework   phase 3 — only those, each with your sentence as the
                         entire prompt, editing the `_edit` and not the source
-    batch.py --approve  you said yes -> 2 - marca dagua/
+    batch.py --approve  you said yes -> the watermark stage
 
-**Phase 3 is not phase 1 again.** `2 - retoque/retoque.py` sends the `_edit.jpg`
+**Phase 3 is not phase 1 again.** `pipeline/1_edit/retouch.py` sends the `_edit.jpg`
 the human actually looked at, plus the original as a second reference, and their
-sentence with no rules attached — `1 - edicao/PROMPT.md` is not read at all,
+sentence with no rules attached — `ENHANCE_PROMPT.md` is not read at all,
 because the sentence exists precisely to override it.
 
 That is why `--rework` deletes nothing, unlike every other rejection in this
@@ -55,21 +55,19 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-sys.path.insert(0, str(HERE.parent / "_config"))
+sys.path.insert(0, str(HERE.parent / "shared"))
 import gate  # noqa: E402
 import ledger  # noqa: E402
 import paths  # noqa: E402
 import review  # noqa: E402
 import serve  # noqa: E402
-import stage  # noqa: E402
+import jobs  # noqa: E402
 
-# The two phases this script drives, each from its own folder. Imported by path
-# rather than by a plain `import enhance` because the folder names have spaces and
-# digits in them — `1 - edicao` is not a Python identifier.
+# The two phases this script drives. Both live beside it in this folder now.
 sys.path.insert(0, str(paths.EDICAO_DIR))
 sys.path.insert(0, str(paths.RETOQUE_DIR))
-import enhance  # noqa: E402  — phase 1: the fixed PROMPT.md, every photo
-import retoque  # noqa: E402  — phase 3: one free instruction, one photo
+import enhance  # noqa: E402  — phase 1: the fixed ENHANCE_PROMPT.md, every photo
+import retouch  # noqa: E402  — phase 3: one free instruction, one photo
 
 SUFFIX = "_edit"
 STAGE = HERE.name
@@ -90,17 +88,17 @@ def process(photo: Path, model: str,
 
     The branch is the whole difference between the two phases: with no
     instruction, `enhance.run()` sends the source and the fixed prompt; with one,
-    `retoque.run()` sends the *edit* plus the original and that sentence alone.
+    `retouch.run()` sends the *edit* plus the original and that sentence alone.
     """
     lines: "list[str]" = []
     try:
         if instruction:
-            edit = stage.result_of(photo.parent, photo, SUFFIX)
+            edit = jobs.result_of(photo.parent, photo, SUFFIX)
             if edit is None:
                 raise enhance.EnhanceError(
                     f"{photo.stem} tem comentário mas nenhum {SUFFIX}.jpg para "
                     "retocar — rode a fase 1 nela primeiro")
-            retoque.run(photo, edit, instruction, model=model, emit=lines.append)
+            retouch.run(photo, edit, instruction, model=model, emit=lines.append)
         else:
             enhance.run(photo, model=model, emit=lines.append)
     except enhance.EnhanceError as e:
@@ -128,10 +126,10 @@ def resolve(job: Path) -> "tuple[list, list[str]]":
     except ValueError as e:
         sys.exit(f"error: {e}")
 
-    known = {p.stem for p in stage.photos_in(job)}
+    known = {p.stem for p in jobs.photos_in(job)}
     resolved, unknown = [], list(bad)
     for m in marks:
-        m.key = stage.strip_result(Path(m.key).stem)
+        m.key = jobs.strip_result(Path(m.key).stem)
         (resolved if m.key in known else unknown).append(m)
     return resolved, [getattr(u, "key", u) for u in unknown]
 
@@ -166,12 +164,12 @@ def fold_gate(job: Path, marks: "list", approved: int) -> None:
         print(f"\nnota        {len(again)} foto(s) já tinham voltado antes: "
               f"{', '.join(again[:4])}{' …' if len(again) > 4 else ''}\n"
               "            Uma foto que falha do mesmo jeito duas vezes é "
-              "PROMPT.md, não outro run.\n            A correção lá vale para "
+              "ENHANCE_PROMPT.md, não outro run.\n            A correção lá vale para "
               "toda foto futura; o comentário vale só para esta.")
 
 
 def write_review(job: Path, model: str, wall: str) -> Path:
-    pairs, missing = stage.pairs_in(job, SUFFIX)
+    pairs, missing = jobs.pairs_in(job, SUFFIX)
     # Resolved, not raw: the page looks marks up by the checkbox's data-key, so
     # a line pasted as `SALA_01_0001_edit.jpg` has to arrive here as the stem or
     # it silently pre-fills nothing.
@@ -209,7 +207,7 @@ def gate_actions(job: Path) -> "dict[str, serve.Action]":
         # just ticked photographs in throws that rework away at the archive step.
         serve.Action("approve", "Aprovar e mandar adiante", writes=gate.NAME,
                      script=me, args=("--approve", *job_args), tone="go",
-                     note="move o trabalho para 2 - marca dagua/",
+                     note=f"move o trabalho para {paths.MARCA_DIR.name}/",
                      outcome="ends_session", needs_clean=True),
     )}
 
@@ -229,7 +227,7 @@ def approve(job: Path) -> None:
     show and so never appeared on the page at all. Moving a job with a hole in
     it would put it beyond the stage that knows how to fill it.
     """
-    pairs, missing = stage.pairs_in(job, SUFFIX)
+    pairs, missing = jobs.pairs_in(job, SUFFIX)
     if missing:
         sys.exit(f"error: {len(missing)} foto(s) de {job.name} não têm resultado:\n"
                  f"       {', '.join(missing[:8])}{' …' if len(missing) > 8 else ''}\n"
@@ -261,12 +259,12 @@ def approve(job: Path) -> None:
     # between rounds; once the job has moved there is nothing left to choose, and
     # `3 - completed/` would otherwise fill with 2K images nobody opens. Said out
     # loud, never silently — what happened stays in `gate.md` and each `_log.md`.
-    shelved = stage.drop_shelved(job)
+    shelved = jobs.drop_shelved(job)
     if shelved:
         print(f"descartado  {shelved} versão(ões) anterior(es) de retoque "
               "(`_edit_rN.jpg`)")
     print(f"aprovado    {job.name} · {len(pairs)} foto(s)")
-    stage.advance(job, paths.MARCA_DIR, paths.EDIT_DIR, len(pairs))
+    jobs.advance(job, paths.MARCA_DIR, paths.EDIT_DIR, len(pairs))
     print("\nAgora a marca d'água:\n  "
           + paths.cmd(paths.MARCA_CODE_DIR / "batch.py", "--job", job.name))
 
@@ -298,8 +296,8 @@ def main() -> None:
     args = ap.parse_args()
 
     paths.EDIT_DIR.mkdir(exist_ok=True)
-    job = stage.find_job(paths.EDIT_DIR, args.job)
-    all_photos = stage.photos_in(job)
+    job = jobs.find_job(paths.EDIT_DIR, args.job)
+    all_photos = jobs.photos_in(job)
     if not all_photos:
         sys.exit(f"error: {job.name} has no photos in it")
 
@@ -360,7 +358,7 @@ def main() -> None:
         fold_gate(job, marks, approved=len(all_photos) - len(back))
         # The sentences ride to the run below in memory. Nothing writes them
         # where a later run could read them back: a plain re-run is phase 1 with
-        # PROMPT.md alone, which is the honest default.
+        # ENHANCE_PROMPT.md alone, which is the honest default.
         instructions = {m.key: m.comment for m in back}
         print(f"retoque     {len(back)} foto(s) de volta: "
               f"{', '.join(m.key for m in back[:4])}"
@@ -368,7 +366,7 @@ def main() -> None:
         # Nothing is deleted here, and that is the difference from every other
         # rejection in this project. The `_edit.jpg` is phase 3's INPUT, and the
         # `_log.md` carries the original's CDN URL that saves re-uploading it.
-        # The previous edit is shelved as `_edit_rN.jpg` by retoque.run().
+        # The previous edit is shelved as `_edit_rN.jpg` by retouch.run().
 
         # Reset the paste target now that its marks are recorded in gate.md and
         # acted on. Leaving them there was a dead end: the page pre-filled itself
@@ -385,7 +383,7 @@ def main() -> None:
         skipped = 0
     else:
         photos = all_photos if args.redo else [
-            p for p in all_photos if not stage.is_done(job, p, SUFFIX)]
+            p for p in all_photos if not jobs.is_done(job, p, SUFFIX)]
         skipped = len(all_photos) - len(photos)
 
     if not photos:
@@ -434,7 +432,7 @@ def main() -> None:
     print(f"\n=== {job.name}: {summary} ({elapsed / len(photos):.1f}s por foto) ===")
 
     phase = "retoque" if args.rework else "edição"
-    stage.log_run(job, [f"Phase: {'3 — retoque' if args.rework else '1 — edição'}",
+    jobs.log_run(job, [f"Phase: {'3 — retoque' if args.rework else '1 — edição'}",
                         f"Model: `{args.model}`", f"Result: {summary}"])
     # One ledger for the whole stage, and the phase rides in the **detail** — the
     # event stays `run`. `ledger.EVENTS` is a closed set, identical in all four
@@ -449,7 +447,7 @@ def main() -> None:
     paths.notify(f"{job.name} — {'retoque' if args.rework else 'edição'}", summary)
 
     if tally["failed"]:
-        whole = stage.failure_summary(errors)
+        whole = jobs.failure_summary(errors)
         print(f"\naviso       {whole}" if whole else
               f"\n{tally['failed']} foto(s) falharam — rode de novo para tentar "
               "só essas.\nA página acima mostra as que deram certo.")

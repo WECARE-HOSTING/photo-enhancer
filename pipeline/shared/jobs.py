@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""What `1 - edit/batch.py` and `2 - marca dagua/batch.py` both need.
+"""What `pipeline/1_edit/batch.py` and `pipeline/2_watermark/batch.py` both need.
 
-    import stage
-    job = stage.find_job(paths.EDIT_DIR, args.job)
-    todo = [p for p in stage.photos_in(job) if not stage.is_done(job, p, "_edit")]
+    import jobs
+    job = jobs.find_job(paths.EDIT_DIR, args.job)
+    todo = [p for p in jobs.photos_in(job) if not jobs.is_done(job, p, "_edit")]
 
 Shared **functions**, deliberately not a framework. The two callers look alike
 but differ where it matters: stage 1 is network-bound, billed and
@@ -21,9 +21,9 @@ phase 1 works.
 
 **Stage 1's phase 3 is the exception, and it has to be.** A retouch *edits the
 `_edit.jpg`* — the result is the input, so deleting it would destroy what the run
-needs. So `1 - edit/batch.py --rework` passes an explicit list of stems instead of
+needs. So `pipeline/1_edit/batch.py --rework` passes an explicit list of stems instead of
 leaning on the skip rule, and `shelve_result()` renames the old result aside rather
-than dropping it. Read `1 - edit/2 - retoque/CONTEXT.md` before assuming the delete
+than dropping it. Read `pipeline/1_edit/RETOUCH_NOTES.md` before assuming the delete
 rule is universal.
 """
 
@@ -64,7 +64,7 @@ def all_job_dirs() -> "dict[str, Path]":
 
     Scans all three job-holding stages, which is what stops a number from being
     minted twice. Checking only the next stage would let `develop.py` create
-    `1 - edit/Job_0023` while `2 - marca dagua/Job_0023` still exists: two photo
+    `1 - edit/Job_0023` while `Job_0023` in the watermark stage still exists: two photo
     sets, one number, and the index row of one silently overwriting the other.
     """
     found: "dict[str, Path]" = {}

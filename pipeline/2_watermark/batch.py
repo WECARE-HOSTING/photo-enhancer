@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Put the WeCare mark on the job waiting in `2 - marca dagua/`, then wait for you.
+"""Put the WeCare mark on the job waiting in the watermark stage, then wait for you.
 
-    ./_config/.venv/bin/python "2 - marca dagua/batch.py"
-    ./_config/.venv/bin/python "2 - marca dagua/batch.py" --rebrand   # redo all, free
-    ./_config/.venv/bin/python "2 - marca dagua/batch.py" --rework    # redo what you marked
-    ./_config/.venv/bin/python "2 - marca dagua/batch.py" --approve   # -> 3 - completed/
+    ./_config/.venv/bin/python "pipeline/2_watermark/batch.py"
+    ./_config/.venv/bin/python "pipeline/2_watermark/batch.py" --rebrand   # redo all, free
+    ./_config/.venv/bin/python "pipeline/2_watermark/batch.py" --rework    # redo what you marked
+    ./_config/.venv/bin/python "pipeline/2_watermark/batch.py" --approve   # -> 3 - completed/
 
 Reads each `<name>_edit.jpg` and writes `<name>_final.jpg` beside it. The API's
 output is never touched, which is the whole reason this stage is cheap to be
@@ -37,37 +37,37 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-sys.path.insert(0, str(HERE.parent / "_config"))
+sys.path.insert(0, str(HERE.parent / "shared"))
 import gate  # noqa: E402
 import ledger  # noqa: E402
-import marca  # noqa: E402
+import mark  # noqa: E402
 import paths  # noqa: E402
 import review  # noqa: E402
 import serve  # noqa: E402
-import stage  # noqa: E402
+import jobs  # noqa: E402
 
 # originais/ has to be assembled before the job moves, and the code that knows
 # how lives with the archive. Through paths.py like every other stage path.
 sys.path.insert(0, str(paths.COMPLETED_CODE_DIR))
-import archive  # noqa: E402
+import deliver  # noqa: E402
 
-SUFFIX = marca.SUFFIX          # "_final"
-SOURCE = marca.SOURCE_SUFFIX   # "_edit"
+SUFFIX = mark.SUFFIX          # "_final"
+SOURCE = mark.SOURCE_SUFFIX   # "_edit"
 STAGE = HERE.name
 RECORD = "marca.md"
 
 
 def logo_mtime() -> float:
-    return max(p.stat().st_mtime for p in (marca.LOGO_DARK_INK, marca.LOGO_LIGHT_INK)
+    return max(p.stat().st_mtime for p in (mark.LOGO_DARK_INK, mark.LOGO_LIGHT_INK)
                if p.exists())
 
 
 def needs_mark(job: Path, photo: Path, since: float) -> bool:
     """Missing, stale against its own `_edit`, or older than the logo art."""
-    final = stage.result_of(job, photo, SUFFIX)
+    final = jobs.result_of(job, photo, SUFFIX)
     if not final:
         return True
-    edit = stage.result_of(job, photo, SOURCE)
+    edit = jobs.result_of(job, photo, SOURCE)
     if not edit:
         return False                       # nothing to make it from; reported elsewhere
     return final.stat().st_mtime < max(edit.stat().st_mtime, since)
@@ -76,8 +76,8 @@ def needs_mark(job: Path, photo: Path, since: float) -> bool:
 def check_logos() -> None:
     """Fail before doing anything if the art is not there or not readable."""
     try:
-        marca.inks()
-    except marca.MarcaError as e:
+        mark.inks()
+    except mark.MarcaError as e:
         sys.exit(f"error: {e}")
 
 
@@ -89,10 +89,10 @@ def resolve(job: Path) -> "tuple[list, list[str]]":
         marks, bad = gate.parse(path)
     except ValueError as e:
         sys.exit(f"error: {e}")
-    known = {p.stem for p in stage.photos_in(job)}
+    known = {p.stem for p in jobs.photos_in(job)}
     ok, unknown = [], list(bad)
     for m in marks:
-        m.key = stage.strip_result(Path(m.key).stem)
+        m.key = jobs.strip_result(Path(m.key).stem)
         (ok if m.key in known else unknown).append(m)
     return ok, [getattr(u, "key", u) for u in unknown]
 
@@ -112,15 +112,15 @@ def facts_for(job: Path, photos: "list[Path]",
     overrides = overrides or {}
     out = {}
     for p in photos:
-        edit = stage.result_of(job, p, SOURCE)
+        edit = jobs.result_of(job, p, SOURCE)
         if not edit:
             continue
         o = overrides.get(p.stem, {})
         try:
-            out[p.stem] = marca.run(
+            out[p.stem] = mark.run(
                 edit, write=False, variant=o.get("variant"),
                 glow={"on": True, "off": False}.get(o.get("glow")))
-        except marca.MarcaError:
+        except mark.MarcaError:
             pass
     return out
 
@@ -149,11 +149,11 @@ def write_record(job: Path, facts: "dict[str, dict]") -> None:
         f"_Uma linha por foto. Escrito por `{STAGE}/batch.py`; nada lê de "
         "volta._\n\n"
         f"| | |\n|---|---|\n"
-        f"| Arte | `{marca.LOGO_DARK_INK.name}` · `{marca.LOGO_LIGHT_INK.name}` |\n"
-        f"| Tamanho | {marca.LOGO_HEIGHT_PCT:.1%} do lado maior (altura) · margem "
-        f"{marca.MARGIN_PCT:.0%} · opacidade {marca.OPACITY:.0%} |\n"
-        f"| Glow quando | contraste < {marca.MIN_CONTRAST} ou desvio > "
-        f"{marca.BUSY_STD} |\n\n" + "\n".join(rows) + "\n",
+        f"| Arte | `{mark.LOGO_DARK_INK.name}` · `{mark.LOGO_LIGHT_INK.name}` |\n"
+        f"| Tamanho | {mark.LOGO_HEIGHT_PCT:.1%} do lado maior (altura) · margem "
+        f"{mark.MARGIN_PCT:.0%} · opacidade {mark.OPACITY:.0%} |\n"
+        f"| Glow quando | contraste < {mark.MIN_CONTRAST} ou desvio > "
+        f"{mark.BUSY_STD} |\n\n" + "\n".join(rows) + "\n",
         encoding="utf-8")
 
 
@@ -169,12 +169,12 @@ def fold_gate(job: Path, marks: "list", approved: int) -> None:
 
 def write_review(job: Path, wall: str,
                  overrides: "dict[str, dict] | None" = None) -> Path:
-    photos = stage.photos_in(job)
+    photos = jobs.photos_in(job)
     facts = facts_for(job, photos, overrides)
     trios, missing = [], []
     for p in photos:
-        edit = stage.result_of(job, p, SOURCE)
-        final = stage.result_of(job, p, SUFFIX)
+        edit = jobs.result_of(job, p, SOURCE)
+        final = jobs.result_of(job, p, SUFFIX)
         if edit and final and p.stem in facts:
             trios.append((edit, final, facts[p.stem]))
         else:
@@ -224,8 +224,8 @@ def serve_gate(job: Path, allowed: bool, photos: int) -> None:
 
 def approve(job: Path) -> None:
     """You said the mark is right. Record it, assemble originais/, archive it."""
-    photos = stage.photos_in(job)
-    missing = [p.stem for p in photos if not stage.result_of(job, p, SUFFIX)]
+    photos = jobs.photos_in(job)
+    missing = [p.stem for p in photos if not jobs.result_of(job, p, SUFFIX)]
     if missing:
         sys.exit(f"error: {len(missing)} foto(s) de {job.name} não têm marca:\n"
                  f"       {', '.join(missing[:8])}{' …' if len(missing) > 8 else ''}\n"
@@ -245,7 +245,7 @@ def approve(job: Path) -> None:
     # recorded decision with unfinished work — recoverable — rather than
     # finished work with no record of who approved it.
     fold_gate(job, marks, approved=len(photos))
-    archive.build_originais(job)
+    deliver.build_originais(job)
     # The launcher goes with the page it reopens: `3 - completed/` has no stage
     # command behind it, so a surviving one would offer to reopen a page that no
     # longer exists, from a folder that is now an archive.
@@ -253,10 +253,10 @@ def approve(job: Path) -> None:
         if scratch.exists():
             scratch.unlink()
     print(f"aprovado    {job.name} · {len(photos)} foto(s)")
-    dest = stage.advance(job, paths.COMPLETED_DIR, paths.MARCA_DIR, len(photos))
+    dest = jobs.advance(job, paths.COMPLETED_DIR, paths.MARCA_DIR, len(photos))
     ledger.append(paths.COMPLETED_DIR, job.name, "entered", len(photos),
                   f"de `{paths.rel(paths.MARCA_DIR)}` · aprovado")
-    archive.add_to_index(dest)
+    deliver.add_to_index(dest)
 
 
 def main() -> None:
@@ -283,8 +283,8 @@ def main() -> None:
 
     check_logos()
     paths.MARCA_DIR.mkdir(exist_ok=True)
-    job = stage.find_job(paths.MARCA_DIR, args.job)
-    photos = stage.photos_in(job)
+    job = jobs.find_job(paths.MARCA_DIR, args.job)
+    photos = jobs.photos_in(job)
     if not photos:
         sys.exit(f"error: {job.name} has no photos in it")
 
@@ -313,7 +313,7 @@ def main() -> None:
             sys.exit(f"error: {gate.NAME} não marca nenhuma foto para refazer.")
         fold_gate(job, marks, approved=len(photos) - len(back))
         overrides = {m.key: m.opts for m in marks if m.back or m.opts}
-        removed = stage.drop_results(job, [m.key for m in back], SUFFIX)
+        removed = jobs.drop_results(job, [m.key for m in back], SUFFIX)
         print(f"rework      {len(back)} foto(s), {removed} arquivo(s) apagado(s)")
         # Same reason as stage 1: the marks are in gate.md now, and a stale
         # gate.txt would block --approve permanently.
@@ -342,18 +342,18 @@ def main() -> None:
     failed: "list[str]" = []
 
     for n, photo in enumerate(todo, 1):
-        edit = stage.result_of(job, photo, SOURCE)
+        edit = jobs.result_of(job, photo, SOURCE)
         if not edit:
             failed.append(f"{photo.stem}: sem {SOURCE}.jpg — voltou de "
                           f"{paths.rel(paths.EDIT_DIR)} incompleto?")
             continue
         o = overrides.get(photo.stem, {})
         try:
-            f = marca.run(edit, emit=lambda s: print(f"  [{n}/{len(todo)}] {s}"),
+            f = mark.run(edit, emit=lambda s: print(f"  [{n}/{len(todo)}] {s}"),
                           variant=o.get("variant"),
                           glow={"on": True, "off": False}.get(o.get("glow")))
             facts[photo.stem] = f
-        except marca.MarcaError as e:
+        except mark.MarcaError as e:
             failed.append(f"{photo.stem}: {e}")
         except Exception as e:      # noqa: BLE001 — one truncated JPEG must not
             failed.append(f"{photo.stem}: {type(e).__name__}: {e}")
@@ -382,7 +382,7 @@ def main() -> None:
     for line in failed:
         print(f"FALHOU      {line}")
 
-    stage.log_run(job, [f"Marca: {summary}"])
+    jobs.log_run(job, [f"Marca: {summary}"])
     ledger.append(paths.MARCA_DIR, job.name,
                   f"run {gate.rounds_so_far(job, STAGE) + 1}", len(todo), summary)
     write_review(job, wall, overrides)

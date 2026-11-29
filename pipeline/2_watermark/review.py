@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""`review-marca.html` — the gate between `2 - marca dagua/` and `3 - completed/`.
+"""`review-marca.html` — the gate between the watermark stage and `3 - completed/`.
 
 Written by `batch.py`. This is the last look before a photograph reaches a
 client, and it asks one question the other two pages cannot: **is the mark
@@ -33,7 +33,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "_config"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "shared"))
 import gate  # noqa: E402
 import paths  # noqa: E402
 
@@ -41,7 +41,7 @@ import paths  # noqa: E402
 # paths.py like everything else — a literal "0 - selection" here would be the
 # sixth hardcoded stage path, in the file least likely to be grepped.
 sys.path.insert(0, str(paths.SELECTION_CODE_DIR))
-import ambientes  # noqa: E402  — the single owner of NAME_RE
+import rooms  # noqa: E402  — the single owner of NAME_RE
 
 NAME = "review-marca.html"
 STAGE = Path(__file__).resolve().parent.name
@@ -53,7 +53,7 @@ CROP_PAD = 2
 
 
 def parts(stem: str) -> "tuple[str, str]":
-    got = ambientes.parse_name(stem)
+    got = rooms.parse_name(stem)
     if not got:
         return "SEM_AMBIENTE", "—"
     amb, sala, _ = got
@@ -61,7 +61,7 @@ def parts(stem: str) -> "tuple[str, str]":
 
 
 def sort_key(stem: str) -> tuple:
-    got = ambientes.parse_name(stem)
+    got = rooms.parse_name(stem)
     return (0, *got) if got else (1, stem, 0, 0)
 
 

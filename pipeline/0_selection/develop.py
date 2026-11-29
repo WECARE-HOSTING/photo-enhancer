@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Turn `picks.txt` into a job, and develop the whole delivery while at it.
 
-    ./_config/.venv/bin/python "0 - selection/develop.py" "0 - selection/Cobertura"
-    ./_config/.venv/bin/python "0 - selection/develop.py" "0 - selection/Cobertura" --prune
+    ./_config/.venv/bin/python "pipeline/0_selection/develop.py" "0 - selection/Cobertura"
+    ./_config/.venv/bin/python "pipeline/0_selection/develop.py" "0 - selection/Cobertura" --prune
 
 **Your picks are final here.** This script does not re-apply the quota, drop a
 flagged frame, or reconsider anything — `cull.py` had its say on the contact
@@ -66,12 +66,12 @@ from pillow_heif import register_heif_opener
 register_heif_opener()
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "_config"))
-import ambientes  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "shared"))
+import rooms  # noqa: E402
 import gate  # noqa: E402
 import ledger  # noqa: E402
 import paths  # noqa: E402
-import stage  # noqa: E402
+import jobs  # noqa: E402
 
 SELECTION_DIR = paths.SELECTION_DIR
 
@@ -125,8 +125,8 @@ def rel(p: Path) -> str:
 # does here: `picks.txt` came back through a browser and a clipboard, either of
 # which may have composed the accents that macOS stores decomposed, so `Suíte`
 # typed by a person and `Suíte` on disk are different strings for the same file.
-# One owner for the answer — see `ambientes.fold_name`.
-fold = ambientes.fold_name
+# One owner for the answer — see `rooms.fold_name`.
+fold = rooms.fold_name
 
 
 # ------------------------------------------------------------------- the picks
@@ -181,7 +181,7 @@ def load_raw(path: Path) -> np.ndarray:
 
     `half_size` halves each dimension, which on a 24MP body still lands near
     3000px — above the pipeline's ceiling — and is roughly four times faster than
-    a full demosaic. Auto-brightness stays off because `PROMPT.md` is what decides
+    a full demosaic. Auto-brightness stays off because `ENHANCE_PROMPT.md` is what decides
     how the photograph is lit, and a libraw guess here would fight it.
     """
     import rawpy
@@ -249,7 +249,7 @@ def write_output(rgb: np.ndarray, dest: Path) -> "tuple[int, int]":
 
 
 def assign_names(resolved: "list[list[Path]]",
-                 catalog: "dict[str, ambientes.Row]"
+                 catalog: "dict[str, rooms.Row]"
                  ) -> "tuple[list[str], list[str]]":
     """Name every pick `AMBIENTE_NN_NNNN.jpg`. Returns (names, problems).
 
@@ -271,13 +271,13 @@ def assign_names(resolved: "list[list[Path]]",
         row = next((catalog[k] for k in (fold(p.name) for p in paths)
                     if k in catalog), None)
         if row is None:
-            problems.append(f"not in {ambientes.CATALOG_NAME}: "
+            problems.append(f"not in {rooms.CATALOG_NAME}: "
                             f"{'+'.join(p.name for p in paths)}")
             names.append("")
             continue
         key = (row.ambiente, row.sala)
         counters[key] = counters.get(key, 0) + 1
-        names.append(ambientes.format_name(row.ambiente, row.sala,
+        names.append(rooms.format_name(row.ambiente, row.sala,
                                            counters[key]) + ".jpg")
     return names, problems
 
@@ -395,7 +395,7 @@ def write_job_md(job_dir: Path, shoot: Path, scenes: "list[list[str]]",
         f"# {job_dir.name}\n\n"
         f"**Shoot:** `{rel(shoot)}`\n\n"
         f"**Dropped as:** {source_label(scenes, total, shoot)}\n\n"
-        f"{len(names)} photo(s), developed by `0 - selection/develop.py` at "
+        f"{len(names)} photo(s), developed by `pipeline/0_selection/develop.py` at "
         f"{DEVELOP_LONG_EDGE}px.\n\n"
         "| Photo | Came from |\n|---|---|\n" + "\n".join(rows) + "\n",
         encoding="utf-8")
@@ -499,14 +499,14 @@ def main() -> None:
     # the pipeline is a hard stop: two photo sets under one number is worse than
     # a stopped run, and `add_to_index` would silently overwrite one row with
     # the other.
-    existing = stage.all_job_dirs()
+    existing = jobs.all_job_dirs()
     if args.job:
         if args.job not in existing:
             sys.exit(f"error: {args.job} não existe em estágio nenhum.")
         out_dir = existing[args.job]
         if out_dir.parent != EDIT_DIR:
-            back = ("archive.py --return o traz de 3 - completed/ para "
-                     "2 - marca dagua/,\n       e de lá não há volta automática "
+            back = ("deliver.py --return o traz de 3 - completed/ para "
+                     f"{paths.MARCA_DIR.name}/,\n       e de lá não há volta automática "
                      "para cá — mova a pasta à mão se é isso mesmo."
                      if out_dir.parent == paths.COMPLETED_DIR else
                      "não há comando que o traga de volta para cá — mova a "
@@ -514,7 +514,7 @@ def main() -> None:
             sys.exit(f"error: {args.job} já saiu de {rel(EDIT_DIR)} — está em "
                      f"{rel(out_dir.parent)}/.\n       {back}")
     else:
-        out_dir = EDIT_DIR / stage.new_job_name()
+        out_dir = EDIT_DIR / jobs.new_job_name()
 
     if out_dir.exists() and any(out_dir.iterdir()):
         paid = sorted(out_dir.glob("*_edit*.jpg"))
@@ -541,29 +541,29 @@ def main() -> None:
               "   run this again — nothing has been written yet.")
         sys.exit(1)
 
-    catalog = ambientes.read_catalog(shoot)
+    catalog = rooms.read_catalog(shoot)
     if not catalog:
-        sys.exit(f"error: no {rel(shoot / ambientes.CATALOG_NAME)}.\n"
+        sys.exit(f"error: no {rel(shoot / rooms.CATALOG_NAME)}.\n"
                  "       That file is where the room names live, and the delivered "
                  "filenames are\n       built from it. Run cull.py on this shoot "
                  "first:\n"
-                 f'         ./_config/.venv/bin/python "0 - selection/cull.py" '
+                 f'         ./_config/.venv/bin/python "pipeline/0_selection/cull.py" '
                  f'"{rel(shoot)}"')
     names, unnamed = assign_names(resolved, catalog)
     for u in unnamed:
         print(f"  !! {u}")
     if unnamed:
         print(f"\n   {len(unnamed)} pick(s) have no room in "
-              f"{rel(shoot / ambientes.CATALOG_NAME)}, so they cannot be\n"
+              f"{rel(shoot / rooms.CATALOG_NAME)}, so they cannot be\n"
               "   named. Re-run cull.py to rebuild the catalogue — nothing has been "
               "written yet.")
         sys.exit(1)
 
     print(f"shapes      {len(resolved) - brackets - raws} jpeg · {raws} raw · "
           f"{brackets} bracket(s)")
-    rooms = sorted({n.rsplit("_", 1)[0] for n in names})
-    print(f"rooms       {len(rooms)}: {', '.join(rooms[:14])}"
-          + (f" … +{len(rooms) - 14} more" if len(rooms) > 14 else ""))
+    room_names = sorted({n.rsplit("_", 1)[0] for n in names})
+    print(f"rooms       {len(room_names)}: {', '.join(room_names[:14])}"
+          + (f" … +{len(room_names) - 14} more" if len(room_names) > 14 else ""))
     print(f"into        {rel(out_dir)}")
     print(f"size        {DEVELOP_LONG_EDGE}px long edge "
           f"(the pipeline renders at 2048)\n")

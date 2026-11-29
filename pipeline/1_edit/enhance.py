@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""Phase 1 — every photo through fal.ai with the one fixed prompt in PROMPT.md.
+"""Phase 1 — every photo through fal.ai with the one fixed prompt in ENHANCE_PROMPT.md.
 
-    ./_config/.venv/bin/python "1 - edit/1 - edicao/enhance.py" "1 - edit/Job_0023/SALA_01_0001.jpg"
+    ./_config/.venv/bin/python "pipeline/1_edit/enhance.py" "1 - edit/Job_0023/SALA_01_0001.jpg"
 
 Same prompt, every photo. No per-photo analysis or per-photo prompt file:
-the model reads the attached source image itself; PROMPT.md just tells it
+the model reads the attached source image itself; ENHANCE_PROMPT.md just tells it
 what to preserve, fix, remove, and tidy.
 
 **Per-photo instructions are phase 3, not here.** When you send a photo back at
-the gate with a comment, `2 - retoque/retoque.py` handles it — and it does not
+the gate with a comment, `pipeline/1_edit/retouch.py` handles it — and it does not
 read this file at all, because the comment exists precisely to override rules
-this prompt lays down. A comment that keeps coming back is a `PROMPT.md` edit
+this prompt lays down. A comment that keeps coming back is a `ENHANCE_PROMPT.md` edit
 waiting to happen: the retouch fixes one photo, this file fixes every future one.
 
 The source's name is kept and `_edit` is appended — `SALA_01_0001.jpg` becomes
@@ -23,14 +23,14 @@ A re-run overwrites the previous `_edit` and rewrites the log from scratch: a
 fresh phase-1 run is a fresh start. Phase 3 appends to that log instead, so the
 first run's header — and the source URL in it — survives every retouch.
 
-PROMPT.md is re-read from disk on every single photo, so editing it mid-batch
+ENHANCE_PROMPT.md is re-read from disk on every single photo, so editing it mid-batch
 takes effect on the very next photo. Each log records the prompt's fingerprint
 (a short hash), which is how you tell which wording produced the image you are
 looking at.
 
-The journey itself — prepare, upload, submit, download — lives in `_config/fal.py`
+The journey itself — prepare, upload, submit, download — lives in `pipeline/shared/fal.py`
 and is shared with phase 3. To change model, quality or size, edit the constants
-there; to change what the model is asked for, edit PROMPT.md.
+there; to change what the model is asked for, edit ENHANCE_PROMPT.md.
 """
 
 from __future__ import annotations
@@ -45,15 +45,15 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent.parent / "_config"))
+sys.path.insert(0, str(HERE.parent / "shared"))
 import fal  # noqa: E402
 import paths  # noqa: E402
 
 from PIL import Image  # noqa: E402
 
-PROMPT_PATH = paths.EDICAO_DIR / "PROMPT.md"
+PROMPT_PATH = paths.EDICAO_DIR / "ENHANCE_PROMPT.md"
 
-# Everything in PROMPT.md from this marker onward is reference documentation
+# Everything in ENHANCE_PROMPT.md from this marker onward is reference documentation
 # (the fal.ai request settings table) — not sent to the model as prompt text.
 #
 # It counts only where it begins its own line. Those notes name the marker in
@@ -70,16 +70,16 @@ EnhanceError = fal.EnhanceError
 fail = fal.fail
 
 # The line every log carries, and the one thing another script parses out of a
-# log: `2 - retoque/retoque.py` reads it to reuse the original's CDN URL instead
+# log: `pipeline/1_edit/retouch.py` reads it to reuse the original's CDN URL instead
 # of uploading the photo a second time. Change this wording and the retouch
 # silently starts re-uploading — see `_dependencies.md`.
 SOURCE_URL_LABEL = "Uploaded source"
 
 
 def load_prompt() -> "tuple[str, str]":
-    """Read PROMPT.md fresh and return (prompt_text, 8-char fingerprint).
+    """Read ENHANCE_PROMPT.md fresh and return (prompt_text, 8-char fingerprint).
 
-    Re-read per photo on purpose: PROMPT.md is the one tuning surface for this
+    Re-read per photo on purpose: ENHANCE_PROMPT.md is the one tuning surface for this
     phase and is expected to keep changing, so an edit lands on the next
     photo without restarting anything. The fingerprint goes into every log,
     which is what makes 'did that prompt change help?' answerable later.
@@ -89,12 +89,12 @@ def load_prompt() -> "tuple[str, str]":
     raw = PROMPT_PATH.read_text(encoding="utf-8")
     marker = PROMPT_END_RE.search(raw)
     if not marker:
-        fail(f"PROMPT.md is missing its '{PROMPT_END_MARKER}' marker line. "
+        fail(f"ENHANCE_PROMPT.md is missing its '{PROMPT_END_MARKER}' marker line. "
              "Without it the fal.ai settings table would be sent to the model "
              "as prompt text. Put the marker back before running.")
     prompt = raw[:marker.start()].strip()
     if len(prompt) < 100:
-        fail(f"PROMPT.md has only {len(prompt)} chars of prompt above the "
+        fail(f"ENHANCE_PROMPT.md has only {len(prompt)} chars of prompt above the "
              "marker — that looks like a bad edit, not a prompt.")
     return prompt, hashlib.sha256(prompt.encode("utf-8")).hexdigest()[:8]
 
@@ -124,7 +124,7 @@ visible whole follow following gone placed
 
 
 def check_prompt() -> int:
-    """Audit PROMPT.md without submitting anything. Returns a shell exit code.
+    """Audit ENHANCE_PROMPT.md without submitting anything. Returns a shell exit code.
 
     Exists because the same failure has now bitten five times: a new rule
     silently overrides a working one, and it is invisible in the text — you only
@@ -213,13 +213,13 @@ def run(photo: Path, model: str = DEFAULT_MODEL,
     a job that means `Job_NNNN/` gets the source, the enhanced image, and the
     log side by side.
 
-    Used by the CLI below and by `1 - edit/batch.py`. `emit` collects this
+    Used by the CLI below and by `pipeline/1_edit/batch.py`. `emit` collects this
     photo's progress lines — batch.py hands it a per-photo buffer so parallel
     runs don't interleave their output.
 
     There is no per-photo instruction here by design. A photo the human sent
-    back with a comment goes to `2 - retoque/retoque.py` instead, which edits
-    the result rather than the source and does not read PROMPT.md.
+    back with a comment goes to `pipeline/1_edit/retouch.py` instead, which edits
+    the result rather than the source and does not read ENHANCE_PROMPT.md.
     """
     t_start = time.time()
     if not photo.is_absolute():
@@ -295,12 +295,12 @@ def run(photo: Path, model: str = DEFAULT_MODEL,
     lines = [
         f"# {stem} — Generation Log", "",
         "_Phase 1 below, then one block per retouch. Written by "
-        "`1 - edicao/enhance.py`, appended to by `2 - retoque/retoque.py`._", "",
+        "`pipeline/1_edit/enhance.py`, appended to by `pipeline/1_edit/retouch.py`._", "",
         "| | |", "|---|---|",
         f"| Run | {datetime.now(timezone.utc).isoformat(timespec='seconds')} |",
         f"| Source | `{photo.name}` · {src_w}×{src_h} |",
         f"| Model | `{model}` |",
-        f"| Prompt | `PROMPT.md` · {len(prompt)} chars · fingerprint `#{prompt_id}` |",
+        f"| Prompt | `ENHANCE_PROMPT.md` · {len(prompt)} chars · fingerprint `#{prompt_id}` |",
     ]
     lines += fal.settings_row(model, payload, src_w, src_h)
     sent_desc = (f"{sent_size[0]}×{sent_size[1]} · {len(upload_bytes) / 1e6:.2f} MB (downscaled)"
@@ -309,7 +309,7 @@ def run(photo: Path, model: str = DEFAULT_MODEL,
         f"| Sent to model | {sent_desc} |",
         f"| Timing | {t_total:.0f}s total — prepare {t_prepare:.1f}s · upload "
         f"{t_upload:.1f}s · generate {t_generate:.0f}s · download {t_download:.1f}s |",
-        # Parsed back by `2 - retoque/retoque.py` — see SOURCE_URL_LABEL.
+        # Parsed back by `pipeline/1_edit/retouch.py` — see SOURCE_URL_LABEL.
         f"| {SOURCE_URL_LABEL} | {image_url} |",
         "",
         "## Output", "",
@@ -333,13 +333,13 @@ def main() -> None:
                          "'1 - edit/Job_0023/SALA_01_0001.jpg'")
     ap.add_argument("--model", default=DEFAULT_MODEL)
     ap.add_argument("--check", action="store_true",
-                    help="audit PROMPT.md for self-contradictions; no photo, no cost")
+                    help="audit ENHANCE_PROMPT.md for self-contradictions; no photo, no cost")
     args = ap.parse_args()
 
     if args.check:
         sys.exit(check_prompt())
     if not args.photo:
-        ap.error("a photo is required (or pass --check to audit PROMPT.md)")
+        ap.error("a photo is required (or pass --check to audit ENHANCE_PROMPT.md)")
 
     try:
         run(Path(args.photo), model=args.model)
