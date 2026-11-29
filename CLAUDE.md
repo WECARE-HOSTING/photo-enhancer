@@ -55,7 +55,7 @@ A job is `29`, `0029`, `Job_0029` or its folder name. Every command ends with `D
 5. Run each command straight through: there is no dry run, preview or cost estimate; do not look for one. `./pe edit` (1–2 minutes a photo, four at a time), `./pe approve` at watermark, `./pe upload` and `./pe restore` run for minutes: start them in the background, wait for `DONE`/`FAILED`, never start a second one on the same job.
 6. Run the stage scripts only through `./pe`. The only scripts you run directly are `pipeline/0_selection/rooms.py`, `pipeline/1_edit/enhance.py --check` and, after a code change, the test `pipeline/DEPENDENCIES.md` names.
 7. From your shell a command has no terminal, so it writes its page and returns without serving it. Keep it that way: never remove the tty check in `serve.enabled()` or the `PHOTO_ENHANCER_CHILD` guard, never fight `--no-serve`.
-8. Never commit `_config/.env`; never print `FAL_KEY` or paste it into chat or a prompt. If `_config/.env` or `_config/.venv/` is missing, stop and tell the user; never create a key file.
+8. Never read, print, commit or edit `_config/.env` (it holds the `FAL_KEY` billing key; the harness blocks it): if a command says a setting is missing there, or `_config/.env` or `_config/.venv/` is missing, stop and tell the user which line to add; never create a key file.
 9. Never set or change `PE_FAKE` or `PE_ROOT` yourself: the self-test's sandbox uses them, and `PE_ROOT` is the operator's setting (`OPERATOR.md`).
 10. Install Python packages only with `./_config/.venv/bin/pip install -r _config/requirements.txt`.
 11. After editing `ENHANCE_PROMPT.md`, `RETOUCH_PROMPT.md`, `RULES.md` or `ROOMS.md`, run `./pe check` plus the check that file's notes name, and report the result.
@@ -92,7 +92,7 @@ A job is `29`, `0029`, `Job_0029` or its folder name. Every command ends with `D
 | The same thing goes wrong on many photos ("the edits keep inventing plants") | propose a change to `ENHANCE_PROMPT.md`; edit only after the user agrees | `pipeline/1_edit/PROMPT_GUIDE.md` |
 | Watermark: run it, resize it, replace the logo | `./pe mark <job>`; constants in `pipeline/2_watermark/mark.py`, then `./pe mark <job> --rebrand` | `pipeline/2_watermark/CONTEXT.md` |
 | "It looks good, approve it" | `./pe approve <job>` for the job the user means — `./pe status` shows which wait for it; at selection the step is `./pe develop <job>` | that stage's CONTEXT.md |
-| The page's buttons do nothing or are missing | it was opened from disk: the user double-clicks `Open.command` beside it, or runs `./pe open <job>` in Terminal | — |
+| The page's buttons do nothing or are missing | it was opened from disk: the user double-clicks `Open.command` beside it, or runs `./pe open <job>` in their own Terminal — from your shell it cannot serve the page (rule 7), so do not offer to run it | — |
 | An upload failed | `./pe status`, then `./pe upload <job>` | `pipeline/3_delivery/CONTEXT.md` |
 | Find a finished job, or change one | `./pe status <job>` and `jobs/index.md`; changing it needs `./pe restore <job>` (HUMAN ONLY) | same |
 | Free disk, "clean up old jobs", or something looks wrong in `jobs/` | `./pe status` and `./pe check`; `./pe upload <job>` for jobs at delivery; report the rest to the user | same → "Do not" |

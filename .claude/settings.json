@@ -11,6 +11,9 @@
       "Bash(*batch.py*)"
     ],
     "deny": [
+      "Read(./_config/.env)",
+      "Edit(./_config/.env)",
+      "Write(./_config/.env)",
       "Read(./jobs/**/*.jpg)",
       "Read(./jobs/**/*.JPG)",
       "Read(./jobs/**/*.jpeg)",
