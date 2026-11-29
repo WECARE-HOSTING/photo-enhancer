@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
-"""Delivery core: put a finished job on the remote, prove it arrived whole and
-identical, and only then let the local copy go.
+"""Delivery: put an approved job on the remote, prove it arrived whole and
+identical, and only then let the local copy go. And bring one back.
+
+    ./pe approve 29          at watermark: the local approval, then archive()
+    ./pe upload 29           deliver.py --job 29      archive() again, idempotent
+    ./pe restore 29          deliver.py --restore 29  HUMAN ONLY
+    ./pe check               deliver.py --check       free audits, changes nothing
 
 A job folder holds the photographer's camera originals, the edits and the finals.
 Once `discard_local` has run, the remote holds the only copy. So this module is
@@ -19,20 +24,28 @@ built to say no:
 - `clean_trash` removes only what `discard_local` marked as confirmed.
 - Anything that goes wrong becomes ok=False with a reason, never a delete.
 
-It takes paths and names, never a job object: it knows the stage folders' names,
-for `prune`, and nothing else of stages, the index or job.md — its caller decides
-those. Every rclone call goes through `drive`. Its tests are `test_delivery.py`,
-beside this file.
+## Two layers
+
+The core — `prune`, `walk`, `upload_and_verify`, `discard_local`, `clean_trash`,
+`restore` — takes paths and names, never a job: it knows the stage folders' names
+(for `prune`) and nothing else of stages, the index or job.md. Its tests,
+`test_delivery.py` beside this file, drive it on throwaway local remotes.
+
+The job layer at the bottom — `archive`, `restore_job`, `check` — is the same work
+for a job: the remote from `DRIVE_REMOTE`, the stage, `jobs/index.md`, `job.md`
+and what a person reads. Every rclone call, in both, goes through `drive`.
 """
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import os
 import re
 import secrets
 import shutil
 import stat
+import subprocess
 import sys
 import threading
 import unicodedata
@@ -42,6 +55,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "shared"))
 import drive  # noqa: E402
+import jobs  # noqa: E402
 import paths  # noqa: E402
 from drive import DriveError  # noqa: E402
 
@@ -891,3 +905,504 @@ def restore(root, name, dest_parent, stream=None) -> Verdict:
         if incoming and os.path.lexists(incoming):
             reasons.append(f"the partial download is left at {incoming}")
         return Verdict(False, reasons, None, report)
+
+
+# ================================================================ the job layer
+#
+# Everything above takes paths and names. Below is the same work for a job: the
+# remote from DRIVE_REMOTE, the stage, `jobs/index.md`, `job.md`, and the lines a
+# person reads.
+
+def _load_env() -> None:
+    """`_config/.env` into the environment, never over what is already set there —
+    so an exported DRIVE_REMOTE, the self-test's for one, always wins."""
+    from dotenv import load_dotenv
+    load_dotenv(paths.ENV_FILE)
+
+
+def configured() -> bool:
+    """True when DRIVE_REMOTE names a remote, in the environment or `_config/.env`."""
+    _load_env()
+    return bool(os.environ.get("DRIVE_REMOTE", "").strip())
+
+
+def remote() -> str:
+    """Where a job is delivered: DRIVE_REMOTE — `pe-drive:`, or an absolute folder.
+
+    Inside a sandbox (`paths.sandbox()`) only a folder on this machine is taken:
+    a sandbox's jobs are synthetic and its runs are tests, and nothing they do may
+    reach a real remote. Raises DriveError, one line a person can act on.
+    """
+    _load_env()
+    root = drive.remote_root()
+    if paths.sandbox() and not drive.is_local(root):
+        raise DriveError(f"{paths.DATA_ROOT} is a sandbox ({paths.SENTINEL}), and a sandbox "
+                         f"never reaches a real remote: DRIVE_REMOTE={root!r} must be an "
+                         "absolute folder on this machine")
+    return root
+
+
+def remote_names() -> "tuple[list[str], str | None]":
+    """The folder names on the remote, for numbering a new job, and why there are none.
+
+    `([], None)` when no remote is configured; `([], why)` when one is and cannot
+    be read — the caller warns and numbers from this disk alone, never fails.
+    """
+    if not configured():
+        return [], None
+    try:
+        return [f["name"] for f in drive.list_folders(remote())], None
+    except DriveError as e:
+        return [], str(e)
+
+
+def _say(line: str) -> None:
+    """rclone's lines and the core's own, indented under the step that runs them."""
+    print("    " + line, flush=True)
+
+
+def _loud(lines: "list[str]") -> None:
+    print("\n" + "\n".join("!! " + line for line in lines), file=sys.stderr, flush=True)
+
+
+def _not_delivered(job: Path, reasons: "list[str]", report: dict) -> bool:
+    pruned = report.get("pruned") or []
+    kept = (f"only what is regenerated on demand was removed: {_few(pruned, 4)}" if pruned
+            else "nothing was removed")
+    _loud([f"NOT DELIVERED  {jobs.short(job)} stays on this disk, approved, at delivery; "
+           f"{kept}."]
+          + [f"  {reason}" for reason in reasons]
+          + [f"When that is fixed: {paths.cmd('upload', jobs.number(job))}"])
+    return False
+
+
+def archive(job: Path) -> bool:
+    """Deliver an approved job: upload it, prove it, record it, delete it here.
+
+    Requires the job at delivery (exits 2 otherwise, like every stage script).
+    Then, in order: the remote, from `remote()`; what an interrupted delete left
+    in `jobs/.trash/` already confirmed, cleared; `upload_and_verify`; on a passing
+    verdict, the archived row in `jobs/index.md` — the Drive folder's link when the
+    remote gives one, else where the copy is; and `discard_local`. Nothing is
+    written into the job between the verdict and the delete: any write there is a
+    change the delete would refuse.
+
+    True when the job is on the remote and gone from this disk. False otherwise,
+    every reason printed loudly with the command that comes next — a failed upload
+    leaves the job here, approved, at delivery, for `./pe upload N`.
+    """
+    jobs.require_stage(job, "delivery")
+    n = jobs.number(job)
+    try:
+        root = remote()
+    except DriveError as e:
+        return _not_delivered(job, [str(e)], {})
+    try:
+        cleared = clean_trash(paths.TRASH)
+    except DriveError as e:
+        cleared = []
+        print(f"note        {e}")
+    for name in cleared:
+        print(f"note        removed {name} from {paths.rel(paths.TRASH)}/: an earlier "
+              "delete, checked identical on the remote, that never finished")
+
+    print(f"delivering  {jobs.short(job)} to {root}", flush=True)
+    verdict = upload_and_verify(job, root, job.name, n, stream=_say)
+    if not verdict.ok:
+        return _not_delivered(job, verdict.reasons, verdict.report)
+
+    where = verdict.url or verdict.report["dest"]
+    try:
+        jobs.write_index(archived={n: jobs.archived_row(job, where)})
+    except OSError as e:
+        # The row is the one record on this disk of where the job went: no row,
+        # no delete.
+        _loud([f"{jobs.short(job)} is on the remote, checked identical: {where}",
+               f"but {paths.rel(paths.INDEX)} could not record it ({e}), so the copy "
+               "here is kept, at delivery.",
+               f"When that is fixed: {paths.cmd('upload', n)}"])
+        return False
+    try:
+        discard_local(job, paths.TRASH, verdict)
+    except DriveError as e:
+        jobs.write_index()             # a folder still here wins over the row again
+        _loud([f"{jobs.short(job)} is on the remote, checked identical: {where}",
+               f"but the copy on this disk was not deleted: {e}",
+               (f"It is still here, at delivery: {paths.cmd('upload', n)} checks it again "
+                "and deletes it." if job.is_dir() else
+                f"{paths.cmd('check')} lists what is left in {paths.rel(paths.TRASH)}/.")])
+        return False
+    print(f"archived    {jobs.short(job)} · {verdict.report['files']} file(s) checked "
+          f"identical on the remote: {where}")
+    print(f"            the copy on this disk is deleted; {paths.cmd('restore', n)} "
+          "brings it back")
+    return True
+
+
+def restore_job(token) -> int:
+    """`./pe restore N`: bring an archived job back from the remote, at watermark.
+
+    The job is found by number on the remote's own listing (a full folder name
+    narrows it to that folder); `restore` downloads it into `jobs/`, checked by
+    both witnesses, and only then renames it into place; its finals go back from
+    `3_delivery/` to `2_watermark/`, so `./pe approve N` delivers it anew. The copy
+    on the remote is never touched. Returns the exit code: 0 restored, 1 not (a
+    partial download is left where the next call resumes it), 2 when the job is
+    already on this disk or the token names no job.
+    """
+    n = jobs.token_number(token)
+    if n is None:
+        print(f"error: {token!r} names no job — give 29, 0029, Job_0029 or a job "
+              "folder's name", file=sys.stderr)
+        return 2
+    short = f"Job_{n:04d}"
+    wanted = Path(str(token)).name if jobs.JOB_RE.match(Path(str(token)).name) else None
+    here = [j for j in jobs.all_jobs() if jobs.number(j) == n]
+    if here:
+        st = jobs.status(here[0])
+        print(f"error: {short} is on this disk, at {st['stage'] or 'no stage'} — restore "
+              "brings back only a job that is not here"
+              + (f"; next: {st['next']}" if st["next"] else ""), file=sys.stderr)
+        return 2
+    try:
+        root = remote()
+        folders = drive.list_folders(root)
+    except DriveError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    found = [f["name"] for f in folders if _job_number(f["name"]) == n
+             and (wanted is None or _nfc(f["name"]) == _nfc(wanted))]
+    if not found:
+        row = jobs.index_row(n)
+        print(f"error: {wanted or short} is not on the remote {root}"
+              + (f" — index.md has it as {row['cells'][3]}: {row['cells'][5]}"
+                 if row and len(row["cells"]) > 5 else ""), file=sys.stderr)
+        return 1
+    if len(found) > 1:
+        print(f"error: the remote holds {len(found)} folders numbered {n}: {_few(found)} — "
+              "restore cannot tell which is the job; give the full folder name",
+              file=sys.stderr)
+        return 1
+    name = found[0]
+    if not jobs.JOB_RE.match(name):
+        print(f"error: {name!r} on the remote is not a job folder's name "
+              "(Job_NNNN_name)", file=sys.stderr)
+        return 1
+
+    paths.JOBS_DIR.mkdir(exist_ok=True)
+    print(f"restoring   {name} from {root}", flush=True)
+    verdict = restore(root, name, paths.JOBS_DIR, stream=_say)
+    if not verdict.ok:
+        _loud([f"NOT RESTORED  {short}: no job was put in {paths.rel(paths.JOBS_DIR)}/."]
+              + [f"  {reason}" for reason in verdict.reasons]
+              + [f"When that is fixed: {paths.cmd('restore', n)} (it resumes)"])
+        return 1
+    job = paths.JOBS_DIR / name
+    try:
+        moved = _back_to_watermark(job)
+    except OSError as e:
+        moved = [f"- moving the finals back to watermark stopped ({e}); "
+                 f"{paths.cmd('check')} names what is left where"]
+    jobs.log(job, "Restored", [f"- from `{verdict.report['src']}`",
+                               f"- {verdict.report['files']} file(s), checked identical",
+                               *moved])
+    jobs.write_index()
+    print(f"restored    {short} · {verdict.report['files']} file(s) -> {paths.rel(job)}")
+    for line in moved:
+        print(f"            {line[2:]}")
+    return 0
+
+
+def _back_to_watermark(job: Path) -> "list[str]":
+    """A restored job's finals from `3_delivery/` back into `2_watermark/`; job.md lines.
+
+    `3_delivery/` is first renamed `3_delivery.partial/` — the job is at watermark
+    from that instant — and emptied from there, so an interruption leaves the
+    finals in a folder that `./pe approve N` empties back first and `./pe check`
+    names. Nothing is overwritten: a final whose name `2_watermark/` already holds
+    leaves the job at delivery, untouched.
+    """
+    dl, wm = paths.stage_dir(job, "delivery"), paths.stage_dir(job, "watermark")
+    if not dl.is_dir():
+        return [f"- at {jobs.stage_of(job) or 'no stage'}: the copy held no {dl.name}/"]
+    finals = sorted(p.name for p in dl.iterdir())
+    hold = job / (dl.name + jobs.PARTIAL)
+    clash = [name for name in finals if os.path.lexists(wm / name)]
+    why = (f"there is no {wm.name}/ to move the finals back into" if not wm.is_dir()
+           else f"{wm.name}/ already holds {_few(clash)}" if clash
+           else f"{hold.name}/ is in the way" if os.path.lexists(hold) else "")
+    if why:
+        return [f"- left at delivery: {why}"]
+    os.rename(dl, hold)
+    for name in finals:
+        os.rename(hold / name, wm / name)
+    hold.rmdir()
+    return [f"- {len(finals)} final(s) moved back from {dl.name}/ to {wm.name}/: "
+            "at watermark again"]
+
+
+# ---------------------------------------------------------------- ./pe check
+
+class _Findings:
+    """One line per finding, as it is found: `ok`, `FAIL` (counted), `note`."""
+
+    def __init__(self) -> None:
+        self.failed = 0
+
+    def ok(self, text: str) -> None:
+        print(f"ok    {text}", flush=True)
+
+    def fail(self, text: str) -> None:
+        self.failed += 1
+        print(f"FAIL  {text}", flush=True)
+
+    def note(self, text: str) -> None:
+        print(f"note  {text}", flush=True)
+
+
+def check() -> int:
+    """`./pe check`: free audits that change nothing. The exit code: 1 when
+    anything needs a person, else 0.
+
+    The prompt (`enhance.py --check`) and the room vocabulary (`rooms.py`), each
+    in a process of its own; every job folder against its stage; numbers no two
+    jobs share; `jobs/index.md` against the folders; what an interrupted step left
+    in `jobs/.incoming/`, `jobs/.trash/`, a `*.partial` or an unfinished restore;
+    and the remote, when one is configured: that it lists, and that it holds
+    every job the index says is archived there.
+    """
+    out = _Findings()
+    for label, script, args in (
+            ("ENHANCE_PROMPT.md", paths.EDIT_CODE_DIR / "enhance.py", ["--check"]),
+            ("ROOMS.md", paths.SELECTION_CODE_DIR / "rooms.py", [])):
+        p = subprocess.run([str(paths.VENV_PY_ABS), str(script), *args],
+                           cwd=str(paths.CODE_ROOT), capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=300)
+        said = next((" ".join(l.split()) for l in p.stdout.splitlines() if l.strip()), "")
+        if p.returncode == 0:
+            out.ok(f"{label}: {said}")
+        else:
+            out.fail(f"{label}: {paths.rel(script)} exited {p.returncode}: "
+                     f"{drive.tail(p.stdout + p.stderr, 2)}")
+
+    local = jobs.all_jobs()
+    _check_jobs(out, local)
+    _check_index(out, local)
+    _check_leftovers(out)
+    _check_remote(out, local)
+    print(f"\n{out.failed} problem(s)" if out.failed else "\nall clear")
+    return 1 if out.failed else 0
+
+
+def _partial_hint(job: Path, name: str) -> str:
+    n = jobs.number(job)
+    if name == paths.STAGE_FOLDERS["edit"] + jobs.PARTIAL:
+        return (f"an interrupted develop: {paths.cmd('develop', n)} removes it and "
+                "builds again")
+    if name == paths.STAGE_FOLDERS["delivery"] + jobs.PARTIAL:
+        return (f"an interrupted approval or restore: {paths.cmd('approve', n)} moves its "
+                "finals back first")
+    return "an interrupted step: look inside, then delete it"
+
+
+def _job_problems(job: Path) -> "list[str]":
+    """What in one job folder disagrees with the stage its folders say it is at."""
+    found = []
+    card = job / jobs.JOB_MD
+    if not card.is_file():
+        found.append(f"no {jobs.JOB_MD}")
+    elif not jobs.DELIVERY_RE.search(card.read_text(encoding="utf-8", errors="replace")):
+        found.append(f"{jobs.JOB_MD} has no **Delivery:** line")
+    for p in sorted(job.iterdir()):
+        if p.name.endswith(jobs.PARTIAL):
+            found.append(f"{p.name}/ — {_partial_hint(job, p.name)}")
+    at = jobs.stage_of(job)
+    if at is None:
+        return found + ["no stage folder at all"]
+    for stage in paths.STAGES[:paths.STAGES.index(at)]:
+        if not paths.stage_dir(job, stage).is_dir():
+            found.append(f"{paths.STAGE_FOLDERS[stage]}/ is missing, yet the job is at {at}")
+    src = job / SOURCE
+    if not src.is_dir() or not any(f.is_file() for f in src.rglob("*")):
+        found.append(f"{SOURCE}/ is missing or empty — that is the camera originals")
+    edit = paths.stage_dir(job, "edit")
+    if at == "selection" or not edit.is_dir():
+        return found
+    photos = jobs.photos_in(edit)
+    if not photos:
+        found.append(f"{edit.name}/ holds no photo")
+    if at in ("watermark", "delivery"):
+        bare = [p.stem for p in photos if not jobs.is_done(edit, p, "_edit")]
+        if bare:
+            found.append(f"{len(bare)} photo(s) in {edit.name}/ have no _edit, yet the job "
+                         f"is past edit: {_few(bare)}")
+    if at == "delivery":
+        dl, wm = paths.stage_dir(job, "delivery"), paths.stage_dir(job, "watermark")
+        unmarked = [p.stem for p in photos if not jobs.is_done(dl, p, "_final")]
+        if unmarked:
+            found.append(f"{len(unmarked)} photo(s) have no _final in {dl.name}/: "
+                         f"{_few(unmarked)}")
+        left = sorted(p.name for p in wm.glob("*_final*.jpg")) if wm.is_dir() else []
+        if left:
+            found.append(f"{len(left)} final(s) left behind in {wm.name}/: {_few(left)}")
+    return found
+
+
+def _check_jobs(out: _Findings, local: "list[Path]") -> None:
+    bad = False
+    for job in local:
+        for why in _job_problems(job):
+            out.fail(f"{job.name}: {why}")
+            bad = True
+    by_number: "dict[int, list[str]]" = {}
+    for job in local:
+        by_number.setdefault(jobs.number(job), []).append(job.name)
+    for n, names in sorted(by_number.items()):
+        if len(names) > 1:
+            out.fail(f"{len(names)} job folders share the number {n}: {_few(names)} — "
+                     "rename one by hand")
+            bad = True
+    if not local:
+        out.note("no job folders on this disk")
+    elif not bad:
+        out.ok(f"{len(local)} job folder(s), each consistent with its stage")
+
+
+def _check_index(out: _Findings, local: "list[Path]") -> None:
+    rows = jobs.index_rows()
+    here = {jobs.number(j): j for j in local}
+    stage_of_row = {r["number"]: (r["cells"][3] if len(r["cells"]) > 3 else "?") for r in rows}
+    bad, behind, archived = False, [], 0
+    for r in rows:
+        if r["number"] in here:
+            continue
+        if stage_of_row[r["number"]] == "archived":
+            archived += 1
+        else:
+            out.fail(f"index.md has Job_{r['number']:04d} at {stage_of_row[r['number']]} on "
+                     "this disk, and there is no such folder: moved or deleted by hand?")
+            bad = True
+    for n, job in sorted(here.items()):
+        at = jobs.stage_of(job) or "—"
+        if n not in stage_of_row:
+            behind.append(f"no row for {jobs.short(job)}")
+        elif stage_of_row[n] != at:
+            behind.append(f"{jobs.short(job)} is at {at}, its row says {stage_of_row[n]}")
+    if behind:
+        out.note("index.md is behind the folders, which win; the next stage change "
+                 "rewrites it: " + "; ".join(behind))
+    if not bad:
+        out.ok(f"index.md: {len(rows)} row(s), {archived} archived, none for a folder "
+               "that is gone")
+
+
+def _check_leftovers(out: _Findings) -> None:
+    found = False
+    if paths.INCOMING.is_dir():
+        for p in sorted(paths.INCOMING.iterdir()):
+            if p.name.startswith("."):
+                continue
+            out.fail(f"{paths.rel(p)} — a delivery that never became a job: complete it and "
+                     f"{paths.cmd('fetch', paths.rel(p), '--name', 'NAME')}, or delete it")
+            found = True
+    if paths.TRASH.is_dir():
+        for p in sorted(paths.TRASH.iterdir()):
+            if p.name == ".DS_Store":
+                continue
+            if UNCONFIRMED in p.name:
+                out.fail(f"{paths.rel(p)} — moved to the trash and never confirmed against "
+                         "the remote: a person decides. Compare it with the remote's copy, "
+                         f"then move it back into {paths.rel(paths.JOBS_DIR)}/ under its own "
+                         "name, or delete it")
+            elif _TRASHED.fullmatch(p.name):
+                out.fail(f"{paths.rel(p)} — checked identical on the remote, and only "
+                         "deleting it failed: safe to delete, and the next upload does")
+            else:
+                out.fail(f"{paths.rel(p)} — not something the pipeline puts there; look at it")
+            found = True
+    if paths.JOBS_DIR.is_dir():
+        for p in sorted(paths.JOBS_DIR.iterdir()):
+            if p.name.startswith(INCOMING_PREFIX):
+                k = _job_number(p.name[len(INCOMING_PREFIX):])
+                out.fail(f"{paths.rel(p)} — a restore that did not finish: "
+                         + (f"{paths.cmd('restore', k)} resumes it" if k is not None
+                            else "delete it"))
+                found = True
+            elif (not p.name.startswith(".") and p.name != paths.INDEX.name
+                  and not (p.is_dir() and jobs.JOB_RE.match(p.name))):
+                out.fail(f"{paths.rel(p)} — not a job folder, and not the index")
+                found = True
+    if not found:
+        out.ok(f"nothing left over in {paths.rel(paths.INCOMING)}/ or "
+               f"{paths.rel(paths.TRASH)}/, no unfinished restore")
+
+
+def _check_remote(out: _Findings, local: "list[Path]") -> None:
+    if not configured():
+        out.note("DRIVE_REMOTE is not set: no remote to check, and an approved job stays "
+                 "at delivery")
+        return
+    try:
+        root = remote()
+        folders = drive.list_folders(root)
+    except DriveError as e:
+        out.fail(f"the remote: {e}")
+        return
+    numbered: "dict[int, list[str]]" = {}
+    for f in folders:
+        k = _job_number(f["name"])
+        if k is not None:
+            numbered.setdefault(k, []).append(f["name"])
+    bad = False
+    for k, names in sorted(numbered.items()):
+        if len(names) > 1:
+            out.fail(f"the remote holds {len(names)} folders numbered {k}: {_few(names)} — "
+                     "two folders must never share a number")
+            bad = True
+    here = {jobs.number(j): j for j in local}
+    for k, job in sorted(here.items()):
+        others = [x for x in numbered.get(k, []) if _nfc(x) != _nfc(job.name)]
+        if others:
+            out.fail(f"{job.name} shares its number with {_few(others)} on the remote: its "
+                     "upload would be refused")
+            bad = True
+    rows = jobs.index_rows()
+    for r in rows:
+        if (r["number"] not in here and len(r["cells"]) > 3 and r["cells"][3] == "archived"
+                and r["number"] not in numbered):
+            out.fail(f"index.md has Job_{r['number']:04d} archived, and the remote holds no "
+                     f"folder numbered {r['number']}")
+            bad = True
+    known = {r["number"] for r in rows} | set(here)
+    unknown = sorted(name for k, names in numbered.items() if k not in known for name in names)
+    if unknown:
+        out.note(f"the remote holds {len(unknown)} job folder(s) index.md does not list: "
+                 f"{_few(unknown)}")
+    if not bad:
+        out.ok(f"the remote {root} lists, {sum(map(len, numbered.values()))} job folder(s), "
+               "every archived job among them")
+
+
+# ---------------------------------------------------------------------- main
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0],
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    what = ap.add_mutually_exclusive_group(required=True)
+    what.add_argument("--job", help="deliver this job, at delivery, to the remote: "
+                                    "what ./pe upload runs")
+    what.add_argument("--restore", metavar="JOB",
+                      help="bring an archived job back from the remote, at watermark: "
+                           "what ./pe restore runs. HUMAN ONLY")
+    what.add_argument("--check", action="store_true",
+                      help="the free audits, changing nothing: what ./pe check runs")
+    args = ap.parse_args()
+    if args.check:
+        return check()
+    if args.restore:
+        return restore_job(args.restore)
+    return 0 if archive(jobs.resolve(args.job)) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

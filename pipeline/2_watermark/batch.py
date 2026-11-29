@@ -4,7 +4,7 @@
     ./pe mark 29                 # batch.py --job 29
     ./pe mark 29 --rebrand       # redo all, free
     ./pe mark 29 --rework        # redo what you marked
-    ./pe approve 29              # batch.py --job 29 --approve -> 3_delivery/
+    ./pe approve 29              # batch.py --job 29 --approve -> 3_delivery/, the remote
 
 Reads each `<name>_edit.jpg` in the job's `1_edit/` and writes `<name>_final.jpg`
 into its `2_watermark/`. The API's output is never touched, which is the whole
@@ -25,7 +25,9 @@ ask for it.
     (look at it)            the 1:1 crop is the point; mark what is wrong, force
                             the ink if you want -> gate.txt
     ./pe mark 29 --rework   redoes just those, honouring the override
-    ./pe approve 29         the finals move into 3_delivery/ — what a client gets
+    ./pe approve 29         the finals move into 3_delivery/ — what a client gets —
+                            and the whole job goes to the remote, deleted here
+                            only once the copy is proven (pipeline/3_delivery/)
 """
 
 from __future__ import annotations
@@ -45,6 +47,11 @@ import paths  # noqa: E402
 import review  # noqa: E402
 import serve  # noqa: E402
 import jobs  # noqa: E402
+
+# The delivery stage's module, imported rather than spawned: it has a name no
+# other stage uses and imports only shared modules, so nothing collides here.
+sys.path.append(str(paths.DELIVERY_CODE_DIR))
+import deliver  # noqa: E402
 
 SUFFIX = mark.SUFFIX          # "_final"
 SOURCE = mark.SOURCE_SUFFIX   # "_edit"
@@ -206,7 +213,8 @@ def gate_actions(job: Path) -> "dict[str, serve.Action]":
                      verb="approve", args=(n,), tone="go",
                      note="as finais vão para "
                           f"{paths.STAGE_FOLDERS['delivery']}/ — o que o cliente "
-                          "recebe",
+                          "recebe — e o trabalho inteiro sobe para o Drive; a cópia "
+                          "daqui só é apagada depois de conferida",
                      outcome="ends_session", needs_clean=True),
     )}
 
@@ -270,6 +278,30 @@ def approve(job: Path, edits: Path, marks_dir: Path) -> None:
     print(f"entregue    {len(finals)} foto(s) -> {paths.rel(dest)}")
 
 
+def deliver_now(job: Path) -> None:
+    """After the approval, the delivery: `deliver.archive()`, which uploads the job,
+    proves the copy and only then deletes it here.
+
+    Whatever happens in it, this returns, and the approval exits 0: the job did
+    move to delivery, and a non-zero exit tells the review page that nothing
+    changed, which would be false. A delivery that did not finish says so loudly
+    itself, with `./pe upload N`; the job waits at delivery, approved, and
+    `./pe status` names the same command.
+    """
+    try:
+        deliver.archive(job)
+    except BaseException as e:            # noqa: BLE001 — even Ctrl-C: the approval stands
+        why = "was interrupted" if isinstance(e, KeyboardInterrupt) else (
+            f"stopped: {type(e).__name__}: {e}" if not isinstance(e, SystemExit)
+            else f"stopped (exit {e.code})")
+        then = (f"It stays here, approved, at delivery. When that is fixed: "
+                f"{paths.cmd('upload', jobs.number(job))}" if job.is_dir() else
+                f"Its folder has left {paths.rel(paths.JOBS_DIR)}/: "
+                f"{paths.cmd('check')} says where it is.")
+        print(f"\n!! The delivery of {jobs.short(job)} {why}.\n!! {then}",
+              file=sys.stderr, flush=True)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -283,7 +315,8 @@ def main() -> None:
                          "honouring any forced ink")
     ap.add_argument("--approve", action="store_true",
                     help="you looked at the page and it is good — hand the finals "
-                         "over to the delivery stage. What `./pe approve` runs")
+                         "over to the delivery stage, then deliver the job to the "
+                         "remote. What `./pe approve` runs")
     ap.add_argument("--page-only", action="store_true",
                     help=f"redraw {review.NAME} from what is already on disk and "
                          f"serve it, marking nothing. What {gate.LAUNCHER} runs")
@@ -305,6 +338,7 @@ def main() -> None:
 
     if args.approve:
         approve(job, edits, marks_dir)
+        deliver_now(job)
         return
 
     # What `Open.command` runs: redraw the page from what is on disk and serve

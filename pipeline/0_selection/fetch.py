@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -964,7 +965,17 @@ def main() -> None:
                          "than --expect: names which files are missing, not just how "
                          "many. For a Drive folder, generate one with "
                          "`gdown --folder --json <link>`.")
+    # The remote's folder names as a JSON list, for the new job's number: what
+    # `./pe fetch` passes when a remote is configured and answers.
+    ap.add_argument("--remote-names", default="[]", help=argparse.SUPPRESS)
     args = ap.parse_args()
+    try:
+        remote_names = json.loads(args.remote_names)
+        if not isinstance(remote_names, list) or not all(isinstance(x, str)
+                                                         for x in remote_names):
+            raise ValueError("not a list of names")
+    except ValueError as e:
+        sys.exit(f"error: --remote-names must be a JSON list of folder names ({e})")
 
     target = None
     if args.job:
@@ -1037,7 +1048,7 @@ def main() -> None:
             say_short(photos, args.expect, inventory, incoming, name, args)
             sys.exit(SHORT_EXIT)
         # Only now, with a delivery that is all there, is it a job.
-        job = jobs.create(name, how, incoming)
+        job = jobs.create(name, how, incoming, remote_names)
         sel = paths.stage_dir(job, "selection")
         source_dir = sel / "source"
         files = [source_dir / f.relative_to(incoming) for f in files]

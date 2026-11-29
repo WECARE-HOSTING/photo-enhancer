@@ -13,9 +13,9 @@ every case passed.
 
     ./_config/.venv/bin/python pipeline/3_delivery/test_delivery.py [--keep]
 
---keep leaves the sandbox on disk and says where. `./pe selftest` does not run
-this: it takes half a minute and exercises rclone itself. Run it after any
-change to drive.py or to deliver.py.
+--keep leaves the sandbox on disk and says where. Neither `./pe check` nor
+`./pe selftest` runs this: it takes half a minute and exercises rclone itself.
+Run it after any change to drive.py or to the core of deliver.py.
 """
 
 import sys

@@ -16,9 +16,9 @@ would be one module. When the child exits this prints exactly one more line —
 status with the next command, and exits with the child's code. The stage scripts
 stay directly runnable; this only spares you their paths and flags.
 
-**The human decisions are verbs in first position** — `develop` and `approve` —
-so that a permission rule can match them by prefix. That is why `edit --approve`
-and `mark --approve` are refused here rather than passed on.
+**The human decisions are verbs in first position** — `develop`, `approve` and
+`restore` — so that a permission rule can match them by prefix. That is why
+`edit --approve` and `mark --approve` are refused here rather than passed on.
 
 A Ctrl-C while a stage is serving its page reaches the child, which ends its
 server cleanly; this process waits for it rather than dying first.
@@ -27,6 +27,7 @@ server cleanly; this process waits for it rather than dying first.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import subprocess
 import sys
@@ -42,6 +43,7 @@ CULL = paths.SELECTION_CODE_DIR / "cull.py"
 DEVELOP = paths.SELECTION_CODE_DIR / "develop.py"
 EDIT = paths.EDIT_CODE_DIR / "batch.py"
 MARK = paths.WATERMARK_CODE_DIR / "batch.py"
+DELIVER = paths.DELIVERY_CODE_DIR / "deliver.py"
 SELFTEST = paths.SHARED / "selftest.py"
 
 # (verb, arguments, cost, who may start it, what it does) — the `-h` table.
@@ -61,12 +63,25 @@ VERBS = (
     ("mark", "<job> [--rework|--rebrand]", "free", "anyone",
      "put the watermark on every edit; --rework the marked ones, --rebrand all"),
     ("approve", "<job>", "free", "HUMAN ONLY",
-     "approve the gate the job is at — edit or watermark"),
+     "approve the gate the job is at — edit, or watermark, which then delivers "
+     "the whole job to the remote and deletes it here once the copy is proven"),
     ("open", "<job>", "free", "anyone",
      "redraw and serve the current stage's page; never processes, never spends"),
+    ("upload", "<job>", "free", "anyone",
+     "deliver an approved job that is still here: upload it, prove the copy "
+     "identical, then delete it here; safe to repeat"),
+    ("restore", "<job>", "free", "HUMAN ONLY",
+     "bring an archived job back from the remote, at watermark; the remote copy stays"),
+    ("check", "", "free", "anyone",
+     "audits that change nothing: the prompt, the vocabulary, every job folder, "
+     "the index, leftovers, the remote"),
     ("selftest", "[-v] [--keep DIR]", "free", "anyone",
      "the whole pipeline on synthetic photos, no network, no cost"),
 )
+
+
+def what(verb: str) -> str:
+    return next(v[4] for v in VERBS if v[0] == verb)
 
 
 def usage() -> str:
@@ -76,7 +91,7 @@ def usage() -> str:
                      + f"{cost:<6}{'' if who == 'anyone' else who}".rstrip())
         lines += [f"      {l}" for l in textwrap.wrap(what, 70)]
     lines += ["",
-              "cost: PAID spends at fal.ai, cents spends a little, free is local.",
+              "cost: PAID spends at fal.ai, cents spends a little, free costs nothing.",
               "HUMAN ONLY: a decision only a person makes — never start it on your "
               "own initiative.",
               "A job is 29, 0029, Job_0029 or its folder's full name. Every verb that "
@@ -108,12 +123,19 @@ def spawn(script: Path, args: "list[str]") -> int:
     return 128 - code if code < 0 else code
 
 
-def finish(verb: str, job: "Path | None", code: int) -> int:
-    """The last line, then where the job stands now."""
-    who = f" {jobs.short(job)}" if job is not None else ""
+def finish(verb: str, job: "Path | int | None", code: int) -> int:
+    """The last line, then where the job stands now. `job` is a number for a job
+    that has no folder here — one archived, or one a restore was asked for."""
+    who = (f" Job_{job:04d}" if isinstance(job, int)
+           else f" {jobs.short(job)}" if job is not None else "")
     print("\n" + (f"DONE {verb}{who}" if code == 0 else f"FAILED {verb}{who} (exit {code})"))
-    if job is not None and job.is_dir():
-        print("\n".join(jobs.status_lines(job)))
+    if job is not None:
+        # By number, so a job that has just left the disk — archived — still says
+        # where it is and what comes next, from its index row.
+        lines = jobs.status_lines(job if isinstance(job, int) or job.is_dir()
+                                  else jobs.number(job))
+        if lines:
+            print("\n".join(lines))
     elif verb == "fetch":
         lines = jobs.status_lines()
         if lines:
@@ -151,7 +173,12 @@ def do_status(rest: "list[str]") -> int:
     ap = parser("status", VERBS[0][4])
     ap.add_argument("job", nargs="?")
     a = ap.parse_args(rest)
-    lines = jobs.status_lines(jobs.resolve(a.job) if a.job else None)
+    n = jobs.token_number(a.job) if a.job else None
+    if n is not None and not any(jobs.number(j) == n for j in jobs.all_jobs()) \
+            and jobs.index_row(n) is not None:
+        lines = jobs.status_lines(n)          # no folder here: what the index remembers
+    else:
+        lines = jobs.status_lines(jobs.resolve(a.job) if a.job else None)
     print("\n".join(lines))
     return 0
 
@@ -187,11 +214,31 @@ def do_fetch(rest: "list[str]") -> int:
     before = {j.name for j in jobs.all_jobs()}
     print("pe fetch — " + (f"adding to {jobs.short(target)}" if target
                            else "a new job"), flush=True)
+    if target is None:
+        args += remote_names()
     code = spawn(FETCH, args + extra)
     if target is None:
         born = [j for j in jobs.all_jobs() if j.name not in before]
         target = born[-1] if born else None
     return finish("fetch", target, code)
+
+
+def remote_names() -> "list[str]":
+    """`--remote-names` for fetch.py: the folders on the remote, so a new job is
+    numbered past every job archived there too — a number never names two
+    deliveries, even once the index that remembered one is lost. Nothing when no
+    remote is configured; a warning, and nothing, when one is and cannot be read:
+    a fetch never fails for the remote."""
+    try:
+        sys.path.append(str(paths.DELIVERY_CODE_DIR))
+        import deliver                  # noqa: E402 — only shared modules behind it
+        names, why = deliver.remote_names()
+    except Exception as e:              # noqa: BLE001 — a fetch never fails for the remote
+        names, why = [], f"{type(e).__name__}: {e}"
+    if why:
+        print(f"warning: the remote's folders could not be read, so the new job is "
+              f"numbered from this disk alone: {why}", file=sys.stderr, flush=True)
+    return ["--remote-names", json.dumps(names, ensure_ascii=False)] if names else []
 
 
 def do_select(rest: "list[str]") -> int:
@@ -298,6 +345,37 @@ def do_open(rest: "list[str]") -> int:
     return finish("open", job, spawn(script, args))
 
 
+def do_upload(rest: "list[str]") -> int:
+    ap = parser("upload", what("upload"))
+    ap.add_argument("job")
+    a = ap.parse_args(rest)
+    job = jobs.resolve(a.job)
+    if (refused := at_stage("upload", job, "delivery")) is not None:
+        return refused
+    header("upload", job)
+    return finish("upload", job, spawn(DELIVER, ["--job", job.name]))
+
+
+def do_restore(rest: "list[str]") -> int:
+    ap = parser("restore", what("restore"))
+    ap.add_argument("job", help="29, 0029, Job_0029 or the folder's full name — the job "
+                                "need not be on this disk, and is not, normally")
+    a = ap.parse_args(rest)
+    n = jobs.token_number(a.job)
+    if n is None:
+        print(f"error: {a.job!r} names no job — give 29, 0029, Job_0029 or a job "
+              "folder's name", file=sys.stderr)
+        return 2
+    print(f"pe restore — Job_{n:04d} · from the remote", flush=True)
+    return finish("restore", n, spawn(DELIVER, ["--restore", a.job]))
+
+
+def do_check(rest: "list[str]") -> int:
+    parser("check", what("check")).parse_args(rest)
+    print("pe check — audits that change nothing", flush=True)
+    return finish("check", None, spawn(DELIVER, ["--check"]))
+
+
 def do_selftest(rest: "list[str]") -> int:
     code = spawn(SELFTEST, rest)
     return finish("selftest", None, code)
@@ -305,7 +383,8 @@ def do_selftest(rest: "list[str]") -> int:
 
 HANDLERS = {"status": do_status, "fetch": do_fetch, "select": do_select,
             "develop": do_develop, "edit": do_edit, "mark": do_mark,
-            "approve": do_approve, "open": do_open, "selftest": do_selftest}
+            "approve": do_approve, "open": do_open, "upload": do_upload,
+            "restore": do_restore, "check": do_check, "selftest": do_selftest}
 
 
 def main(argv: "list[str] | None" = None) -> int:

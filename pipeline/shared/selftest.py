@@ -29,6 +29,12 @@ the callers catch `Exception` per photo, and would report one failed photo and
 carry on. `--no-serve` goes to every verb that serves a page and output is
 captured, so no child can sit in a server waiting for a Ctrl-C nobody will press.
 
+The delivery steps run the real rclone, pointed at `drive/`, a folder inside the
+sandbox that `DRIVE_REMOTE` names, with `RCLONE_CONFIG` at an empty file of the
+test's own and every other `RCLONE_*` variable removed: no remote of the owner's
+is ever read, and `deliver.py` refuses anything but a local folder inside a
+sandbox anyway.
+
 ## The delivery, and what each part of it is for
 
 All of it inside `WC-00123 - Casa Teste/`, the folder a Drive download wraps a
@@ -74,15 +80,35 @@ behind the mark in `6_Banheiro_3` are busy enough to turn the glow on.
     takes the page and the shelved edits with it.
 12. `mark`: every photo marked; `--rework` forces the other ink on one photo
     and touches no other; `--rebrand` re-marks all.
-13. `approve` at watermark moves every final into `3_delivery/`; the job is at
-    delivery and the stage verbs are refused there.
+13. `approve` at watermark with no remote configured: every final moves into
+    `3_delivery/` and nothing is removed; the approval exits 0 and says loudly
+    that the job was not delivered, naming `./pe upload`; the job waits at
+    delivery, where the stage verbs are refused.
 14. A second delivery that comes up short exits 3 and stays in
     `jobs/.incoming/`, not a job; completed and fetched again it is `Job_0030`,
     and `fetch --job` adds to it — and to no job past selection.
-15. The parsers on awkward input: `gate.parse`, `gate.picks`,
+15. `upload`: the job folder is gone, the remote holds it byte for byte minus
+    what a delivery regenerates (proxies, pages), `index.md` has the archived
+    row, status names `./pe restore`, and the stage verbs say where it went.
+16. `restore`: the job is back at watermark, byte for byte the remote's copy,
+    its finals in `2_watermark/`; refused while the job is here, and for a job
+    the remote does not hold.
+17. `approve` again delivers it anew, into its folder on the remote.
+18. Restored once more and approved with a stand-in rclone (`PE_RCLONE`) that
+    refuses every copy: the approval still exits 0 and the job waits at
+    delivery, status naming `./pe upload`; a real remote named inside the
+    sandbox is refused untouched; then `./pe upload` with the real rclone
+    archives it, the remote's copy identical to the job.
+19. `fetch` numbers a new job past a folder only the remote holds, and a remote
+    that cannot be read is a warning, never a failure.
+20. `check`: the delivery left in `jobs/.incoming/` is flagged; cleared, all is
+    clear; an `.unconfirmed-` entry in `jobs/.trash/` and a `*.partial` are
+    each flagged.
+21. The parsers on awkward input: `gate.parse`, `gate.picks`,
     `rooms.read_catalog`, the label-to-room mapping (the property code, an
     accent in NFC and NFD, an unlabelled `IMG`), develop's filename lookup, the
-    job folder's slug and the printed command. They run in a child started
+    job folder's slug, the printed command, and the index row of a job archived
+    on Drive, with its folder's link. They run in a child started
     through `./pe selftest --parsers-in DIR`, so they are imported under the
     sandbox's guards like every stage is.
 
@@ -95,15 +121,18 @@ byte for byte what the button would have produced.
 
 `-v` prints every child's output. `--keep DIR` builds the sandbox in `DIR`
 (which must not exist, or be empty) and leaves it there. `--snapshot FILE`
-writes a JSON description of the sandbox at six checkpoints — after the
+writes a JSON description of the sandbox at ten checkpoints — after the
 selection, the develop, the first edit run, the retouch, the marking with its
-forced ink (before `--rebrand` undoes it), and at the end: every file's path,
-size and sha256, image dimensions, and for text files the content, with
-timestamps, durations and the sandbox and code paths replaced by placeholders.
-The size and hash of a text file are of that normalised text, and the text
-itself is kept once, under `texts`, by that hash. Two runs on one machine
-produce the same snapshot. `--golden FILE` compares every photograph in the
-job's stage folders, at each checkpoint, with a snapshot taken from the v1
+forced ink (before `--rebrand` undoes it), the approval at watermark (`end`),
+the upload, the restore, the upload that follows the refused copy, and the
+numbering fetches: every file's path (a stamp in it made constant), size and
+sha256, image dimensions, and for text files the content, with timestamps,
+durations and the sandbox, scratch and code paths replaced by placeholders. The
+size and hash of a text file are of that
+normalised text, and the text itself is kept once, under `texts`, by that hash.
+Two runs on one machine produce the same snapshot. `--golden FILE` compares
+every photograph in the job's stage folders, at each of the first six
+checkpoints (the ones the v1 layout had), with a snapshot taken from the v1
 layout, matched by file name: each must be byte-identical to one of the same
 name there, and a v1 photograph with no match must be one this layout dropped by
 design (`developed/`, `originais/`).
@@ -112,7 +141,10 @@ design (`developed/`, `originais/`).
 
 RAW files and brackets (the delivery is JPEG only), `fetch`'s links, zips and
 rclone remotes, the review pages' JavaScript and the local server behind their
-buttons, and anything a real model would do.
+buttons, anything a real model would do, and the real Google Drive remote: its
+checksums, folder ids and links are proven on the first real upload, with the
+owner. The delivery core's own attacks — lying checks, races, links, names
+rclone cannot carry — are `pipeline/3_delivery/test_delivery.py`, run on its own.
 """
 
 import sys
@@ -147,6 +179,11 @@ JOBS, INBOX = "jobs", "inbox"
 S0, S1, S2, S3 = "0_selection", "1_edit", "2_watermark", "3_delivery"
 SENTINEL = ".pe-sandbox"
 DEAD_PROXY = "http://127.0.0.1:9"
+REMOTE = "drive"                                # the sandbox's stand-in for Drive
+PAGE_FILES = ("review.html", "Open.command", "gate.txt")
+
+# The checkpoints a v1 snapshot has, and so the ones `--golden` compares.
+V1_CHECKPOINTS = ("cull", "develop", "edit", "rework", "marked", "end")
 
 SHOOT = "WC-00123 - Casa Teste"
 N = "29"                                        # v1 ended at Job_0028
@@ -506,14 +543,17 @@ DAY_MONTH_RE = re.compile(r"\b\d{2}/\d{2} \d{2}:\d{2}\b")
 DURATION_RE = re.compile(r"(?<![\w.])\d+(?:\.\d+)?s\b")
 
 
-def normalise(text: str, sandbox: Path) -> str:
+def normalise(text: str, sandbox: Path, scratch: "Path | None" = None) -> str:
     """The parts of a text file that change from run to run, made constant.
 
-    The sandbox first: it may sit inside the code root, and replacing the outer
-    path first would leave the inner one unrecognisable. Each root also in the
-    form `shlex.quote` gives it on its own — `Open.command` exports `PE_ROOT`
-    that way — so a root with a space in it reads like one without."""
-    for root, mark in ((sandbox, "<SANDBOX>"), (CODE_ROOT, "<CODE>")):
+    The sandbox first: it may sit inside the code root, or inside the scratch
+    folder, and replacing the outer path first would leave the inner one
+    unrecognisable. The scratch folder is where a delivery fetched from a path
+    lives, and `fetch.md` and `job.md` name that path. Each root also in the form
+    `shlex.quote` gives it on its own — `Open.command` exports `PE_ROOT` that way
+    — so a root with a space in it reads like one without."""
+    roots = [(sandbox, "<SANDBOX>")] + ([(scratch, "<SCRATCH>")] if scratch else [])
+    for root, mark in roots + [(CODE_ROOT, "<CODE>")]:
         text = text.replace(shlex.quote(str(root)), mark).replace(str(root), mark)
     text = ISO_RE.sub("<ISO>", text)
     text = STAMP_RE.sub("<STAMP>", text)
@@ -523,14 +563,15 @@ def normalise(text: str, sandbox: Path) -> str:
     return DURATION_RE.sub("<DUR>", text)
 
 
-def describe(sandbox: Path, texts: "dict[str, str]") -> "dict[str, dict]":
+def describe(sandbox: Path, texts: "dict[str, str]",
+             scratch: "Path | None" = None) -> "dict[str, dict]":
     files = {}
     for p in sorted(sandbox.rglob("*")):
         if not p.is_file():
             continue
         raw = p.read_bytes()
         if p.suffix.lower() in TEXT_EXTS or p.name == SENTINEL:
-            text = normalise(raw.decode("utf-8"), sandbox)
+            text = normalise(raw.decode("utf-8"), sandbox, scratch)
             data = text.encode("utf-8")
             digest = hashlib.sha256(data).hexdigest()
             texts[digest] = text
@@ -541,7 +582,11 @@ def describe(sandbox: Path, texts: "dict[str, str]") -> "dict[str, dict]":
                 entry["image"] = list(size_of(p))
         if p.stat().st_mode & 0o111:
             entry["exec"] = True
-        files[p.relative_to(sandbox).as_posix()] = entry
+        # A folder name can carry a stamp too: a delivery left in
+        # `jobs/.incoming/` is `<name>-<stamp>/`.
+        rel = p.relative_to(sandbox).as_posix()
+        key = STAMP_RE.sub("<STAMP>", rel)
+        files[key if key not in files else rel] = entry
     return files
 
 
@@ -610,18 +655,45 @@ def check(cond, why: str) -> None:
 
 
 def next_line(p) -> str:
-    """The `next:` the last status in a `./pe` run's output names, or what the
-    status says instead when there is no command to run."""
+    """The `next:` the last status in a `./pe` run's output names, or ""."""
     found = re.findall(r"^  next: (.+?)   (\S+) · ", p.stdout, re.M)
-    if found:
-        return found[-1][0]
-    said = re.findall(r"^  (approved — waiting for delivery)$", p.stdout, re.M)
-    return said[-1] if said else ""
+    return found[-1][0] if found else ""
 
 
 def hashes(folder: Path) -> "dict[str, str]":
     return {p.relative_to(folder).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
             for p in sorted(folder.rglob("*")) if p.is_file()}
+
+
+def by_nfc(tree: "dict[str, str]") -> "dict[str, str]":
+    """The same tree keyed by NFC paths: rclone takes `Área` decomposed and
+    composed for one name, and so does a comparison of what it copied."""
+    return {nfc(k): v for k, v in tree.items()}
+
+
+def regenerated(rel: str) -> bool:
+    """What a delivery removes before its upload, spelled out here rather than
+    read from `deliver.py`: the proxies; the page files and half-written
+    downloads at the top of a stage folder; `.DS_Store` anywhere, and
+    `__pycache__` anywhere but the photographer's own `source/`."""
+    parts = rel.split("/")
+    if rel.startswith(f"{S0}/proxies/") or parts[-1] == ".DS_Store":
+        return True
+    if rel.startswith(f"{S0}/source/"):
+        return False
+    return "__pycache__" in parts[:-1] or (
+        len(parts) == 2 and parts[0] in (S0, S1, S2, S3)
+        and (parts[1] in PAGE_FILES or parts[1].endswith(".part")))
+
+
+def index_rows(t: "Test") -> "list[str]":
+    return [l for l in (t.sb / JOBS / "index.md").read_text(encoding="utf-8").splitlines()
+            if l.startswith(f"| {JOB} |")]
+
+
+def trash(t: "Test") -> "list[str]":
+    folder = t.sb / JOBS / ".trash"
+    return sorted(p.name for p in folder.iterdir()) if folder.is_dir() else []
 
 
 class Test:
@@ -632,6 +704,9 @@ class Test:
         self.verbose = verbose
         self.job = sandbox / JOBS / JOB_DIR
         self.sel, self.edit, self.wm, self.dl = (self.job / s for s in (S0, S1, S2, S3))
+        self.remote = sandbox / REMOTE
+        self.remote.mkdir()
+        self.copy = self.remote / JOB_DIR             # the job, once delivered
         self.state: dict = {}
         self.last = None
         self.checkpoints: "list[dict]" = []
@@ -644,18 +719,32 @@ class Test:
         (poison / "fal_client.py").write_text(POISON, encoding="utf-8")
         drop = {"FAL_KEY", "PE_ROOT", "PE_FAKE", "PYTHONPATH", "PYTHONHOME",
                 "PYTHONSTARTUP", "PHOTO_ENHANCER_CHILD", "NO_PROXY", "no_proxy",
-                "PE_HOST", "PE_PORT"}
-        self.env = {k: v for k, v in os.environ.items() if k not in drop}
+                "PE_HOST", "PE_PORT", "DRIVE_REMOTE", "PE_RCLONE"}
+        self.env = {k: v for k, v in os.environ.items()
+                    if k not in drop and not k.startswith("RCLONE_")}
         self.env.update(PE_ROOT=str(sandbox), PE_FAKE="1", PYTHONPATH=str(poison),
                         PYTHONDONTWRITEBYTECODE="1", PYTHONIOENCODING="utf-8")
         for k in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY",
                   "http_proxy", "https_proxy", "all_proxy"):
             self.env[k] = DEAD_PROXY
+        # The remote is a folder in the sandbox, and rclone reads an empty config
+        # of ours: nothing here can name, or read, a remote of the owner's.
+        conf = scratch / "rclone.conf"
+        conf.write_text("", encoding="utf-8")
+        self.env.update(DRIVE_REMOTE=str(self.remote), RCLONE_CONFIG=str(conf))
 
-    def pe(self, verb: str, *args: str, code: "int | None" = 0):
-        """`./pe <verb> <args>` from the project root, as a person types it."""
+    def pe(self, verb: str, *args: str, code: "int | None" = 0,
+           env: "dict[str, str | None] | None" = None):
+        """`./pe <verb> <args>` from the project root, as a person types it.
+        `env` changes the child's environment for this one run; None unsets."""
         argv = [PE, verb, *args]
-        p = subprocess.run(argv, cwd=CODE_ROOT, env=self.env, capture_output=True,
+        child = dict(self.env)
+        for k, v in (env or {}).items():
+            if v is None:
+                child.pop(k, None)
+            else:
+                child[k] = v
+        p = subprocess.run(argv, cwd=CODE_ROOT, env=child, capture_output=True,
                            text=True, encoding="utf-8", errors="replace", timeout=300)
         self.last = (argv, p)
         if self.verbose:
@@ -668,11 +757,12 @@ class Test:
             raise Fail(f"./pe {verb} {' '.join(args)} exited {p.returncode}, expected {code}")
         return p
 
-    def refused(self, verb: str, *args: str, code: int, says: str):
+    def refused(self, verb: str, *args: str, code: int, says: str,
+                env: "dict[str, str | None] | None" = None):
         """A verb that must be refused: its exit, its words, and nothing changed
         anywhere in the job."""
         before = hashes(self.job)
-        p = self.pe(verb, *args, code=code)
+        p = self.pe(verb, *args, code=code, env=env)
         check(says in p.stderr, f"./pe {verb} {' '.join(args)} was not refused with {says!r}")
         check(f"FAILED {verb} {JOB} (exit {code})" in p.stdout,
               f"./pe {verb} did not end with its FAILED line")
@@ -692,8 +782,9 @@ class Test:
 
     def checkpoint(self, name: str) -> None:
         if self.snapshot:
-            self.checkpoints.append({"name": name, "files": describe(self.sb, self.texts)})
-        if self.golden:
+            self.checkpoints.append({"name": name,
+                                     "files": describe(self.sb, self.texts, self.scratch)})
+        if self.golden and name in V1_CHECKPOINTS:
             self.photos[name] = photographs(self.sb)
 
     def stage_folders(self) -> "list[str]":
@@ -1182,8 +1273,16 @@ def step_mark(t: Test) -> None:
 def step_deliver(t: Test) -> None:
     names = t.state["names"]
     finals = hashes(t.wm)
-    p = t.pe("approve", N)
+    # No remote configured — DRIVE_REMOTE set, and empty, so no `.env` can fill it.
+    p = t.pe("approve", N, env={"DRIVE_REMOTE": ""})
     check(f"aprovado    {JOB} · 9 foto(s)" in p.stdout, "the mark's approval did not say so")
+    check(f"!! NOT DELIVERED  {JOB} stays on this disk, approved, at delivery; nothing "
+          "was removed." in p.stderr and "DRIVE_REMOTE is not set" in p.stderr
+          and f"!! When that is fixed: ./pe upload {N}" in p.stderr,
+          "the approval did not say loudly that the job was not delivered, and how to")
+    check(f"DONE approve {JOB}" in p.stdout, "the approval did not end DONE")
+    check((t.sel / "proxies").is_dir() and (t.sel / "review.html").is_file(),
+          "a delivery that never started removed something")
     check(t.stage_folders() == [S0, S1, S2, S3], f"the job holds {t.stage_folders()}")
     got = sorted(x.name for x in t.dl.iterdir())
     check(got == sorted(f"{Path(n).stem}_final.jpg" for n in names),
@@ -1197,21 +1296,22 @@ def step_deliver(t: Test) -> None:
     check("## watermark · rodada 2 · " in rec, "gate.md does not record the approval of the mark")
     check("\n## Entered delivery " in (t.job / "job.md").read_text(encoding="utf-8"),
           "job.md does not record the advance")
-    check(next_line(p) == "approved — waiting for delivery", f"after approval, status says {next_line(p)!r}")
-    rows = [l for l in (t.sb / JOBS / "index.md").read_text(encoding="utf-8").splitlines()
-            if l.startswith(f"| {JOB} |")]
+    check(next_line(p) == f"./pe upload {N}", f"after approval, status says {next_line(p)!r}")
+    rows = index_rows(t)
     check(len(rows) == 1 and "| delivery | 9 |" in rows[0], f"index.md has {rows}")
 
     t.refused("mark", N, "--no-serve", code=2,
-              says=f"error: {JOB} is at delivery, not watermark; approved — waiting for delivery")
+              says=f"error: {JOB} is at delivery, not watermark; the command for that "
+                   f"stage is ./pe upload {N}")
     t.refused("approve", N, code=2, says=f"error: {JOB} is at delivery — approve applies")
     t.refused("open", N, "--no-serve", code=2, says="there is no page to open there")
     p = t.pe("status")
     check(p.stdout.startswith(f"{JOB} · {SHOOT} · delivery\n"
                               "  26 camera files · 9 picks · 9 photos · 9 edits · 9 finals\n"
-                              "  approved — waiting for delivery"),
+                              f"  next: ./pe upload {N}   free · "),
           f"./pe status reads {p.stdout!r}")
     check(not any((t.sb / JOBS / ".incoming").iterdir()), "jobs/.incoming is not empty")
+    t.state["finals"] = hashes(t.dl)
 
 
 SECOND = "WC-00124 - Casa Dois"
@@ -1264,6 +1364,181 @@ def step_fetch_short(t: Test) -> None:
               says=f"error: {JOB} is at delivery, not selection;")
 
 
+def archived(t: Test, p) -> None:
+    """What every verified delivery leaves: no job folder, nothing in the trash,
+    the archived row, and status naming the restore."""
+    check(not t.job.exists(), "the job is still on this disk after a verified upload")
+    check(not trash(t), f"jobs/.trash/ holds {trash(t)}")
+    check(not list((t.sb / JOBS).glob(".incoming-restore-*")), "a restore folder is left")
+    rows = index_rows(t)
+    check(len(rows) == 1 and "| archived | 9 | " in rows[0] and rows[0].endswith(f"`{t.copy}` |"),
+          f"index.md has {rows}")
+    check(next_line(p) == f"./pe restore {N}", f"after the upload, status says {next_line(p)!r}")
+
+
+def step_upload(t: Test) -> None:
+    before = hashes(t.job)
+    gone = sorted(k for k in before if regenerated(k))
+    check(any(k.startswith(f"{S0}/proxies/") for k in gone) and f"{S0}/review.html" in gone,
+          f"the job holds nothing a delivery regenerates: {gone}")
+    p = t.pe("upload", N)
+    check(f"archived    {JOB} · " in p.stdout and f"DONE upload {JOB}" in p.stdout,
+          "upload did not say it archived the job")
+    archived(t, p)
+    check(by_nfc(hashes(t.copy)) == by_nfc({k: v for k, v in before.items() if k not in gone}),
+          "the remote's copy is not the job, byte for byte, minus what is regenerated")
+    p = t.pe("status")
+    check(f"{JOB} · {SHOOT} · archived\n  9 photos · on the remote: {t.copy}\n"
+          f"  next: ./pe restore {N}   HUMAN · " in p.stdout, f"./pe status reads {p.stdout!r}")
+    p = t.pe("status", N)
+    check(p.stdout.startswith(f"{JOB} · {SHOOT} · archived\n"), f"./pe status {N} reads {p.stdout!r}")
+    # Not on this disk any more: a stage verb says where it went, and how back.
+    for verb, args in (("mark", (N, "--no-serve")), ("upload", (N,))):
+        p = t.pe(verb, *args, code=1)
+        check(f"error: {JOB} is archived — on the remote, not on this disk: {t.copy}" in p.stderr
+              and f"to work on it again: ./pe restore {N}   (HUMAN ONLY)" in p.stderr,
+              f"./pe {verb} on the archived job said {p.stderr.strip()[:200]!r}")
+    t.state["copy"] = hashes(t.copy)
+
+
+def step_restore(t: Test) -> None:
+    copy = t.state["copy"]
+    card = (t.copy / "job.md").read_text(encoding="utf-8")
+    p = t.pe("restore", N)
+    check(f"restored    {JOB} · {len(copy)} file(s)" in p.stdout and f"DONE restore {JOB}" in p.stdout,
+          "restore did not say it restored the job")
+    check(t.stage_folders() == [S0, S1, S2], f"the restored job holds {t.stage_folders()}")
+    want = {(f"{S2}/" + k[len(S3) + 1:] if k.startswith(f"{S3}/") else k): v
+            for k, v in copy.items() if k != "job.md"}
+    got = {k: v for k, v in hashes(t.job).items() if k != "job.md"}
+    check(by_nfc(got) == by_nfc(want), "the restored job is not the remote's copy, finals moved back")
+    check({k: hashes(t.wm)[k] for k in t.state["finals"]} == t.state["finals"],
+          "2_watermark/ does not hold the approved finals")
+    mine = (t.job / "job.md").read_text(encoding="utf-8")
+    check(mine.startswith(card) and "\n## Restored " in mine[len(card):]
+          and "- 9 final(s) moved back from 3_delivery/ to 2_watermark/" in mine,
+          "job.md does not record the restore")
+    check(not list((t.sb / JOBS).glob(".incoming-restore-*")), "the restore's folder is left")
+    rows = index_rows(t)
+    check(len(rows) == 1 and "| watermark | 9 |" in rows[0] and f"]({JOB_DIR}/) |" in rows[0],
+          f"index.md has {rows}")
+    check(next_line(p) == f"./pe approve {N}", f"after the restore, status says {next_line(p)!r}")
+    check(hashes(t.copy) == copy, "the restore changed the remote's copy")
+    t.refused("restore", N, code=2, says=f"error: {JOB} is on this disk, at watermark")
+    p = t.pe("restore", "77", code=1)
+    check(f"error: Job_0077 is not on the remote {t.remote}" in p.stderr
+          and "FAILED restore Job_0077 (exit 1)" in p.stdout,
+          f"restore of a job the remote does not hold said {p.stderr.strip()[:200]!r}")
+
+
+def step_reapprove(t: Test) -> None:
+    p = t.pe("approve", N)
+    check(f"aprovado    {JOB} · 9 foto(s)" in p.stdout and f"archived    {JOB} · " in p.stdout,
+          "the second approval did not archive the job")
+    archived(t, p)
+    copy = hashes(t.copy)
+    check({k[len(S3) + 1:]: v for k, v in copy.items() if k.startswith(f"{S3}/")}
+          == t.state["finals"], "the remote's 3_delivery/ does not hold the approved finals")
+    card = (t.copy / "job.md").read_text(encoding="utf-8")
+    check(card.count("\n## Entered delivery ") == 2 and "\n## Restored " in card,
+          "the remote's job.md does not carry the restore and the second approval")
+    check("## watermark · rodada 3 · " in (t.copy / "gate.md").read_text(encoding="utf-8"),
+          "the remote's gate.md does not record the second approval")
+    t.state["copy"] = copy
+
+
+def stand_in(t: Test) -> Path:
+    """An rclone that refuses every copy and is the real one for the rest."""
+    real = shutil.which("rclone") or next(
+        (c for c in ("/opt/homebrew/bin/rclone", "/usr/local/bin/rclone")
+         if os.access(c, os.X_OK)), None)
+    check(real is not None, "rclone is not installed (brew install rclone): the delivery "
+                            "steps run it")
+    path = t.scratch / "rclone-refuses-copy"
+    path.write_text("#!/bin/sh\n"
+                    "# The self-test's stand-in: every copy fails; the rest is rclone.\n"
+                    'if [ "$1" = copy ]; then\n'
+                    '  echo "ERROR : the self-test\'s stand-in refuses every copy" >&2\n'
+                    "  exit 1\n"
+                    "fi\n"
+                    f'exec {shlex.quote(real)} "$@"\n', encoding="utf-8")
+    path.chmod(0o755)
+    return path
+
+
+def step_upload_fails(t: Test) -> None:
+    t.pe("restore", N)
+    p = t.pe("approve", N, env={"PE_RCLONE": str(stand_in(t))})
+    check(f"aprovado    {JOB} · 9 foto(s)" in p.stdout and f"DONE approve {JOB}" in p.stdout,
+          "the approval did not stand when the upload failed")
+    check(f"!! NOT DELIVERED  {JOB} stays on this disk, approved, at delivery;" in p.stderr
+          and "rclone copy exited 1" in p.stderr
+          and f"!! When that is fixed: ./pe upload {N}" in p.stderr,
+          "the failed upload was not said loudly, with ./pe upload")
+    check(t.stage_folders() == [S0, S1, S2, S3], f"the job holds {t.stage_folders()}")
+    check(next_line(p) == f"./pe upload {N}", f"after the failed upload, status says {next_line(p)!r}")
+    rows = index_rows(t)
+    check(len(rows) == 1 and "| delivery | 9 |" in rows[0], f"index.md has {rows}")
+    check(hashes(t.copy) == t.state["copy"], "the refused copy changed the remote's copy")
+    t.refused("upload", N, code=1, says="is a sandbox (.pe-sandbox), and a sandbox never "
+              "reaches a real remote", env={"DRIVE_REMOTE": "pe-drive:"})
+
+    before = hashes(t.job)
+    p = t.pe("upload", N)
+    check(f"archived    {JOB} · " in p.stdout, "upload did not archive the job")
+    archived(t, p)
+    check(by_nfc(hashes(t.copy)) == by_nfc(before), "the remote's copy is not the job, byte for byte")
+
+
+THIRD, FOURTH = "WC-00125 - Casa Tres", "WC-00126 - Casa Quatro"
+
+
+def step_fetch_numbers(t: Test) -> None:
+    """A number never names two deliveries: a folder only the remote holds — a job
+    archived from another machine, or an index lost — counts too."""
+    room = [f for f in plan() if f["rel"].startswith("3_Cozinha_")]
+    there = t.remote / "Job_0040_Arquivado-Noutra-Maquina"
+    there.mkdir()
+    paint(t.sb / INBOX / THIRD / room[0]["rel"], room[0], 0)
+    p = t.pe("fetch", "--name", THIRD)
+    check("DONE fetch Job_0041" in p.stdout and (t.sb / JOBS / "Job_0041_WC-00125-Casa-Tres").is_dir(),
+          "the new job was not numbered past the remote's Job_0040")
+    there.rmdir()
+    paint(t.sb / INBOX / FOURTH / room[1]["rel"], room[1], 1)
+    p = t.pe("fetch", "--name", FOURTH, env={"DRIVE_REMOTE": str(t.sb / "no such drive")})
+    check("warning: the remote's folders could not be read, so the new job is numbered from "
+          "this disk alone" in p.stderr and "DONE fetch Job_0042" in p.stdout,
+          "a remote that cannot be read was not a warning, or stopped the fetch")
+
+
+def step_check(t: Test) -> None:
+    left = sorted(x for x in (t.sb / JOBS / ".incoming").iterdir() if not x.name.startswith("."))
+    p = t.pe("check", code=1)
+    check(len(left) == 1 and f"FAIL  {left[0]} — a delivery that never became a job" in p.stdout
+          and "FAILED check (exit 1)" in p.stdout,
+          "check did not flag the delivery left in jobs/.incoming/")
+    shutil.rmtree(left[0])
+    p = t.pe("check")
+    check("\nall clear\n" in p.stdout and "ok    ENHANCE_PROMPT.md: prompt #" in p.stdout
+          and "ok    ROOMS.md: " in p.stdout and "ok    3 job folder(s)" in p.stdout
+          and f"ok    the remote {t.remote} lists, 1 job folder(s)" in p.stdout,
+          "check did not pass a clean sandbox")
+    held = t.sb / JOBS / ".trash" / f"{JOB_DIR}.unconfirmed-0123456789abcdef"
+    held.mkdir(parents=True)
+    (held / "job.md").write_text("moved, never confirmed\n", encoding="utf-8")
+    p = t.pe("check", code=1)
+    check(f"FAIL  {held} — moved to the trash and never confirmed against the remote: a "
+          "person decides." in p.stdout, "check did not flag the .unconfirmed- trash entry")
+    shutil.rmtree(held)
+    partial = t.sb / JOBS / "Job_0030_WC-00124-Casa-Dois" / f"{S1}.partial"
+    partial.mkdir()
+    p = t.pe("check", code=1)
+    check("FAIL  Job_0030_WC-00124-Casa-Dois: 1_edit.partial/ — an interrupted develop"
+          in p.stdout, "check did not flag the .partial")
+    partial.rmdir()
+    t.pe("check")
+
+
 def step_parsers(t: Test) -> None:
     out = t.scratch / "parsers"
     out.mkdir()
@@ -1293,15 +1568,27 @@ STEPS = (
      step_rework, "rework"),
     ("11 approve at edit: refused while marked, then 2_watermark/", step_edit_approve, None),
     ("12 mark: every photo marked, forced ink by --rework, --rebrand", step_mark, None),
-    ("13 approve at watermark: the finals in 3_delivery/, the job at delivery", step_deliver, "end"),
+    ("13 approve at watermark, no remote: the finals in 3_delivery/, the job waits at delivery",
+     step_deliver, "end"),
     ("14 fetch a short delivery: exit 3, left in .incoming; completed it is Job_0030; --job tops up",
      step_fetch_short, None),
+    ("15 upload: the job gone, on the remote byte for byte minus the regenerated, archived row",
+     step_upload, "archived"),
+    ("16 restore: back at watermark, finals in 2_watermark/; refused when here or not there",
+     step_restore, "restored"),
+    ("17 approve again: delivered anew into its folder on the remote", step_reapprove, None),
+    ("18 a copy that fails: approve exits 0, the job waits for ./pe upload, which then archives it",
+     step_upload_fails, "delivered"),
+    ("19 fetch numbers past a folder only the remote holds; an unreadable remote is a warning",
+     step_fetch_numbers, "numbered"),
+    ("20 check: clean sandbox all clear; .incoming, .unconfirmed- and .partial flagged",
+     step_check, None),
 )
 
 
 # ------------------------------------------------------------------ parsers
 #
-# The child half of step 15, started by the parent through `./pe selftest
+# The child half of step 21, started by the parent through `./pe selftest
 # --parsers-in DIR` in the sandbox's environment. One `FAIL` line per check that
 # did not hold.
 
@@ -1469,6 +1756,31 @@ def parsers(scratch: Path) -> int:
        [str(CODE_ROOT / "pipeline" / "shared" / "cli.py"), "approve", "29"])
     eq("paths.stage_dir", paths.stage_dir(Path("/j"), "watermark"), Path("/j/2_watermark"))
 
+    # What the index remembers of a job with no folder here. The flow's remote is
+    # a folder, which has no folder id; Drive's link is this form.
+    link = "https://drive.google.com/drive/folders/1X2-jGl9W5tzfke68eVIv8imVMxPkQoU6"
+    card = scratch / "index" / JOB_DIR
+    (card / S1).mkdir(parents=True)
+    (card / S1 / "SALA_01_0001.jpg").write_bytes(b"")
+    (card / "job.md").write_text(f"# {JOB} — {SHOOT}\n\n**Delivery:** {SHOOT}\n"
+                                 "**Born:** 2026-12-01T10:00:00+00:00\n", encoding="utf-8")
+    eq("jobs.archived_row link", jobs.archived_row(card, link),
+       f"| {JOB} | {SHOOT} | 2026-12-01T10:00:00+00:00 | archived | 1 | [{JOB_DIR}]({link}) |")
+    eq("jobs.archived_row place",
+       jobs.archived_row(card, f"pe-drive:{JOB_DIR}").endswith(f"| 1 | `pe-drive:{JOB_DIR}` |"),
+       True)
+    cells = [JOB, SHOOT, "2026-12-01T10:00:00+00:00", "archived", "9", f"[{JOB_DIR}]({link})"]
+    st = jobs.away({"number": 29, "cells": cells, "line": ""})
+    eq("jobs.away archived", (st["short"], st["stage"], st["next"], st["tag"], st["counts"]),
+       (JOB, "archived", "./pe restore 29", "HUMAN", {"photos": 9, "on the remote": link}))
+    st = jobs.away({"number": 29, "cells": cells[:3] + ["edit", "9", "[on disk](x/)"], "line": ""})
+    eq("jobs.away gone", (st["next"], "moved or deleted by hand" in st["say"]), ("", True))
+    eq("jobs.where", [jobs.where(c) for c in (f"[{JOB_DIR}]({link})", f"`pe-drive:{JOB_DIR}`",
+                                              "plain")], [link, f"pe-drive:{JOB_DIR}", "plain"])
+    eq("jobs.token_number", [jobs.token_number(x) for x in (
+        "29", "0029", JOB, JOB_DIR, f"jobs/{JOB_DIR}", "Casa", "Job_29x")],
+       [29, 29, 29, 29, 29, None, None])
+
     for f in fails:
         print(f"FAIL {f}")
     print(f"{count} parser check(s), {len(fails)} failed")
@@ -1529,8 +1841,8 @@ def main() -> int:
                 ok = False
                 break
         # Independent of the flow, so it runs even after a failure there.
-        title = ("15 parsers: gate.parse, gate.picks, read_catalog, labels, "
-                 "develop.resolve, slug, cmd")
+        title = ("21 parsers: gate.parse, gate.picks, read_catalog, labels, "
+                 "develop.resolve, slug, cmd, archived rows")
         try:
             step_parsers(t)
             print(f"ok   {title}", flush=True)
@@ -1540,7 +1852,7 @@ def main() -> int:
 
         if golden is not None and ok:
             problems, matched, dropped = against_golden(golden, t.photos)
-            title = (f"16 golden: {matched} photograph(s) byte-identical to "
+            title = (f"22 golden: {matched} photograph(s) byte-identical to "
                      f"{args.golden.name}, by name; {dropped} v1 photograph(s) in "
                      "developed/ and originais/, dropped by design")
             if problems:
