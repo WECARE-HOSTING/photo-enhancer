@@ -11,10 +11,10 @@ and writes the per-job catalogue `rooms.md`, in the job's `0_selection/`.
 
 The name it produces travels untouched from here to `3_delivery/`:
 
-    AMBIENTE _ NN _ NNNN .jpg           BEDROOM_02_0001.jpg
-    AMBIENTE _ NN _ NNNN _edit .jpg     BEDROOM_02_0001_edit.jpg
+    CODE _ NN _ NNNN .jpg               BEDROOM_02_0001.jpg
+    CODE _ NN _ NNNN _edit .jpg         BEDROOM_02_0001_edit.jpg
 
-    AMBIENTE  a slug from ROOMS.md — uppercase, no digits
+    CODE      a slug from ROOMS.md — uppercase, no digits
     NN        which physical room of that kind, in walkthrough order
     NNNN      the photo within that room, assigned once the picks are known
 
@@ -125,7 +125,7 @@ def fold_name(name: str) -> str:
 def parse_name(stem: str) -> "tuple[str, int, int] | None":
     """`BEDROOM_02_0001` -> `("BEDROOM", 2, 1)`. None when it is not one of ours.
 
-    Tolerates any result suffix, so a caller can ask what ambiente an enhanced or
+    Tolerates any result suffix, so a caller can ask what room an enhanced or
     watermarked file belongs to without stripping it first. This used to know
     about `_edit` only; a `_final.jpg` returned None and the gate page put every
     photo in one section headed `—`.
@@ -157,7 +157,7 @@ class Vocabulary:
 
     @property
     def confirm_prompt(self) -> str:
-        """"The photographer called this a Cozinha — is it?" A whole room at once."""
+        """"Is this the room the photographer's label says?" A whole room at once."""
         return self.prompts["confirm"]
 
     @property
@@ -167,7 +167,7 @@ class Vocabulary:
 
     @property
     def split_prompt(self) -> str:
-        """"Which of these bedrooms are the same bedroom?" One ambiente at a time."""
+        """"Which of these bedrooms are the same bedroom?" One room code at a time."""
         return self.prompts["split"]
 
     def is_valid(self, slug: "str | None") -> bool:
@@ -183,7 +183,7 @@ class Vocabulary:
         writes `WC-00660`, and `wc` is a perfectly good synonym of `BATHROOM`. The
         collision is resolved by shape — a room word followed by a hyphen and
         digits is a reference — and it is resolved *here*, once, so that every
-        caller that turns a label into an ambiente is protected rather than only
+        caller that turns a label into a room code is protected rather than only
         the one that was being debugged.
         """
         out = fold(label or "")
@@ -267,13 +267,13 @@ def load(path: "Path | None" = None) -> Vocabulary:
         if len(cells) != 3:
             continue
         slug, category, synonyms = cells
-        # The header row says "Ambiente", which is not all-caps, so the shape of a
+        # The header row says "Room", which is not all-caps, so the shape of a
         # slug is enough to tell data from decoration.
         if not SLUG_RE.match(slug):
             continue
         if slug in v.categories:
             raise RoomsError(f"{_rel(path)} lists `{slug}` twice — one row per "
-                             "ambiente, or the categoria is ambiguous")
+                             "room, or its category is ambiguous")
         v.order.append(slug)
         v.categories[slug] = category
         for kw in synonyms.split(","):
@@ -283,8 +283,8 @@ def load(path: "Path | None" = None) -> Vocabulary:
 
     if not v.order:
         raise RoomsError(
-            f"{_rel(path)} has no ambiente rows — the vocabulary table needs "
-            "`| SLUG | categoria | synonyms |` lines with the slug in caps")
+            f"{_rel(path)} has no room rows — the vocabulary table needs "
+            "`| CODE | category | synonyms |` lines with the code in caps")
     if UNKNOWN not in v.categories:
         raise RoomsError(f"{_rel(path)} has no `{UNKNOWN}` row — it is what an "
                          "unrecognised room falls back to, so it has to exist")
@@ -545,7 +545,7 @@ def main() -> None:
 
     labels = sys.argv[1:]
     if not labels:
-        print(f"{len(v.order)} ambiente(s) · ROOMS.md #{v.fingerprint}\n")
+        print(f"{len(v.order)} room code(s) · ROOMS.md #{v.fingerprint}\n")
         by_cat: "dict[str, list[str]]" = {}
         for slug in v.order:
             by_cat.setdefault(v.category(slug), []).append(slug)

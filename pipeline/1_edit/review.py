@@ -8,7 +8,7 @@ confused two different questions: "did the API answer?" and "is this good enough
 to send a client?". Only the first one a script can answer. So a job stops here
 and waits, and this page is where the second question gets asked.
 
-Source and result side by side, each half the window, grouped by ambiente, with a
+Source and result side by side, each half the window, grouped by room, with a
 comment box under every pair. The contact sheet's 215px thumbnails are right
 there and wrong here: that page compares fifty photographs to each other, this
 one compares exactly two, and a subtly wrong edit does not survive a thumbnail.
@@ -21,19 +21,20 @@ identical scale and position. A wrong edit that survives a side-by-side does not
 survive a flip.
 
 **A photograph that has been retouched shows three panes and asks a second
-question.** `original / edição anterior / retoque`, flipped with `a` / `c` / `b`,
-and under them the sentences you wrote, newest in the open and older ones folded.
+question.** The original, the edit a retouch replaced and the retouch, flipped
+with `a` / `c` / `b`, and under them the sentences you wrote, newest in the open
+and older ones folded.
 The question stops being "is this good" and becomes "is this what I asked for" —
 which nobody can answer from memory after eight requests in one round. The
 sentences come from each photograph's `<stem>_log.md` and from `gate.md`, through
 `retouch.history()` and `gate.passes()`; a request whose retouch failed has a row
 in the second and no block in the first, and says so on the page.
 
-    marque uma foto        ->  ela volta para a fila
-    escreva o que mudar    ->  vira nota no gate.md E o prompt inteiro do retoque
-    Refazer as marcadas    ->  grava o gate.txt e roda --rework, aqui na página
-    Copiar marcações       ->  o mesmo texto, para você colar e rodar à mão
-    Aprovar                ->  copia o comando que manda o trabalho adiante
+    tick a photo           ->  it goes back in the queue
+    write what to change   ->  a note in gate.md AND the whole prompt of the retouch
+    Redo marked            ->  writes gate.txt and runs --rework, right on the page
+    the copy button        ->  the same text, for you to paste and run by hand
+    the approve button     ->  copies the command that sends the job on
 
 **The box is not a note, it is the prompt.** Phase 3 sends what is written there
 and nothing else — `ENHANCE_PROMPT.md` is not read — against the image on the
@@ -80,7 +81,7 @@ STAGE = "edit"          # its label in gate.md — never a folder name
 
 
 def parts(stem: str) -> "tuple[str, str]":
-    """(ambiente, room) for grouping. Unparseable names get their own heading
+    """(room code, room) for grouping. Unparseable names get their own heading
     rather than being hidden — they still have to be reviewable."""
     got = rooms.parse_name(stem)
     if not got:
@@ -239,7 +240,7 @@ def write(job: Path, folder: Path, pairs: "list[tuple[Path, Path]]", model: str,
         a, b = gate.esc(src.name), gate.esc(edit.name)
         c = gate.esc(shelved_edit(folder, stem, asks))
         # The pane between them only exists once a retouch has replaced an edit.
-        # With it, "antes / depois" is the wrong pair of words — all three are a
+        # With it, "before / after" is the wrong pair of words — all three are a
         # before and an after of something.
         last = next((x for x in reversed(asks) if x.previous), None)
         data = (f'data-a="{a}" data-b="{b}" data-c="{c}" '

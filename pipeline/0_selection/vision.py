@@ -5,7 +5,7 @@ photographs of it are best.
 Called by `cull.py`. Standalone, it runs the ranking for one room so a prompt
 change can be judged for a few cents instead of a whole delivery:
 
-    ./_config/.venv/bin/python "pipeline/0_selection/vision.py" 29 --room Cozinha
+    ./_config/.venv/bin/python "pipeline/0_selection/vision.py" 29 --room "Sala Cobertura"
 
 **Three questions, and the unit of a call is different for each**, because what
 has to be in view to answer differs:
@@ -15,7 +15,7 @@ has to be in view to answer differs:
   made one photograph at a time: score them individually and you get twenty-one
   opinions with no way to enforce "at most three".
 - `split_rooms()` — *which of these are the same physical room?* **One call per
-  ambiente**, every photograph of it in view at once. Compare a photograph against
+  room code**, every photograph of it in view at once. Compare a photograph against
   only half the set and it can be filed as a new room because its real room was in
   the other half.
 - `classify()` — *what room is this?* One call per room when there is a label to
@@ -32,9 +32,9 @@ rejections that need eyes — an open toilet, an unmade bed, cables on a counter
 Levelness and lens geometry go the other way. Those are measured by `ingest.py`
 and sent as **verdicts, not numbers** — "level", "verticals splay badly" — because
 a number without its scale is worse than no number at all. Handed `lean 0.9°` the
-model called it "inclinação acentuada"; 0.9° is better than this photographer's
-median. The thresholds live in `RULES.md`, which the model never sees, so the
-comparison happens here and only the conclusion travels.
+model called it "inclinação acentuada", a steep lean; 0.9° is better than this
+photographer's median. The thresholds live in `RULES.md`, which the model never
+sees, so the comparison happens here and only the conclusion travels.
 
 Blur is left to the model on purpose. The Laplacian score `ingest.py` computes is
 only meaningful *relative to the same subject* — a sharp photograph of a plain
@@ -243,9 +243,9 @@ def describe_candidate(n: int, scene, rules) -> str:
 
     Handing the model raw measurements was a mistake, and a costly one. Told
     `sharpness 1/30` — meaning *rank* 1, the sharpest in the room — it wrote
-    "nitidez muito baixa (1/10)" and rejected the sharpest frame. Told
-    `lean 0.9°` it wrote "inclinação acentuada", when 0.9° is better than this
-    photographer's median.
+    "nitidez muito baixa (1/10)", very low sharpness, and rejected the sharpest
+    frame. Told `lean 0.9°` it wrote "inclinação acentuada", a steep lean, when
+    0.9° is better than this photographer's median.
 
     A number means nothing without the scale it sits on, and the scale lives in
     `RULES.md` where the model cannot see it. So the thresholds are applied here
@@ -488,8 +488,8 @@ def build_name_prompt(scene, vocab) -> str:
 def _valid_slug(claimed: str, vocab) -> "str | None":
     """Resolve what the model wrote to a slug we actually offered, or None.
 
-    Forgiving in the same spirit as `match_file`: a model that answers `Quarto` or
-    `area_servico` meant the right room, and throwing the call away over its
+    Forgiving in the same spirit as `match_file`: a model that answers `Bedroom` or
+    `powder_room` meant the right room, and throwing the call away over its
     shift key would be waste. Anything that is not one of ours is still refused.
     """
     claimed = (claimed or "").strip().strip("`")
@@ -715,7 +715,7 @@ def _confirm_one(out: Classification, label, mapped: str, scenes: "list", vocab,
 
 @dataclass
 class Split:
-    """How the photographs of one ambiente divide into physical rooms."""
+    """How the photographs of one room code divide into physical rooms."""
     code: str = ""
     rooms: "list[list]" = field(default_factory=list)   # scenes, in room order
     why: str = ""
@@ -754,14 +754,14 @@ def parse_split(text: str) -> dict:
 
 def split_rooms(code: str, scenes: "list", cache: dict, split_prompt: str,
                 model: str = CLASSIFY_MODEL) -> Split:
-    """Divide one ambiente's photographs into physical rooms. Never raises.
+    """Divide one room code's photographs into physical rooms. Never raises.
 
     One call, every photograph in it, because this comparison cannot be run in
     heats — see `SPLIT_MAX_IMAGES`.
 
     **Every failure mode here resolves to "one room".** A missing file, a repeated
     file, an unparseable answer, too many photographs to show at once: all of them
-    leave the ambiente merged, which is the state a person fixes with one click on
+    leave the room merged, which is the state a person fixes with one click on
     the contact sheet. The opposite error invents a `BEDROOM_02` that does not
     exist and writes it into a filename that reaches a client, and no click undoes
     that once the job has moved on.

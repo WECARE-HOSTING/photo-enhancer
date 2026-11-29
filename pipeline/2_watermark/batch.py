@@ -185,9 +185,9 @@ def write_review(job: Path, edits: Path, marks_dir: Path, wall: str,
     marks, _ = resolve(edits, marks_dir)
     dest = review.write(job, marks_dir, trios, wall, missing, marks)
     gate.ensure_stub(marks_dir, review.NAME, job.name)
-    print(f"\npágina      {paths.rel(dest)}")
+    print(f"\npage        {paths.rel(dest)}")
     print(f'  open      "{dest}"')
-    print(f'  open -e   "{marks_dir / gate.NAME}"     # cole aqui (⌘A ⌘V ⌘S)')
+    print(f'  open -e   "{marks_dir / gate.NAME}"     # paste here (⌘A ⌘V ⌘S)')
     return dest
 
 
@@ -199,22 +199,22 @@ def gate_actions(job: Path) -> "dict[str, serve.Action]":
     """
     n = str(jobs.number(job))
     return {a.name: a for a in (
-        serve.Action("save_gate", f"Salvar em {gate.NAME}", writes=gate.NAME,
-                     note="grava as marcações e para aí"),
-        serve.Action("rework", "Refazer as marcadas", writes=gate.NAME,
+        serve.Action("save_gate", f"Save to {gate.NAME}", writes=gate.NAME,
+                     note="writes the marks and stops there"),
+        serve.Action("rework", "Redo marked", writes=gate.NAME,
                      verb="mark", args=(n, "--rework", "--no-serve"), tone="bad",
-                     note="re-marca só as marcadas, honrando a tinta forçada — "
-                          "local e de graça"),
-        serve.Action("rebrand", "Re-marcar todas", verb="mark",
+                     note="re-marks only the marked ones, honouring a forced ink — "
+                          "local and free"),
+        serve.Action("rebrand", "Re-mark all", verb="mark",
                      args=(n, "--rebrand", "--no-serve"),
-                     note="refaz a marca em todas — o laço para afinar tamanho "
-                          "e posição, sem custo"),
-        serve.Action("approve", "Aprovar e arquivar", writes=gate.NAME,
+                     note="redoes the mark on every photo — the loop for tuning its "
+                          "size and position, at no cost"),
+        serve.Action("approve", "Approve and archive", writes=gate.NAME,
                      verb="approve", args=(n,), tone="go",
-                     note="as finais vão para "
-                          f"{paths.STAGE_FOLDERS['delivery']}/ — o que o cliente "
-                          "recebe — e o trabalho inteiro sobe para o Drive; a cópia "
-                          "daqui só é apagada depois de conferida",
+                     note="the finals go to "
+                          f"{paths.STAGE_FOLDERS['delivery']}/ — what the client "
+                          "gets — and the whole job goes up to Drive; the copy "
+                          "here is deleted only once it has been checked",
                      outcome="ends_session", needs_clean=True),
     )}
 
@@ -237,25 +237,25 @@ def approve(job: Path, edits: Path, marks_dir: Path) -> None:
         for f in sorted(build.iterdir()):
             os.replace(f, marks_dir / f.name)
         build.rmdir()
-        print(f"nota        {build.name}/ de uma aprovação interrompida foi desfeito")
+        print(f"note        {build.name}/ from an interrupted approval was undone")
 
     photos = jobs.photos_in(edits)
     missing = [p.stem for p in photos if not jobs.result_of(marks_dir, p, SUFFIX)]
     if missing:
-        sys.exit(f"error: {len(missing)} foto(s) de {jobs.short(job)} não têm marca:\n"
+        sys.exit(f"error: {len(missing)} photo(s) of {jobs.short(job)} have no mark:\n"
                  f"       {', '.join(missing[:8])}{' …' if len(missing) > 8 else ''}\n"
-                 f"       Rode {paths.cmd('mark', jobs.number(job))} — é grátis — "
-                 "e depois aprove.")
+                 f"       Run {paths.cmd('mark', jobs.number(job))} — it is free — "
+                 "and then approve.")
 
     marks, unknown = resolve(edits, marks_dir)
     if unknown:
-        print(f"nota        {len(unknown)} linha(s) de {gate.NAME} não nomeiam "
-              f"foto deste trabalho: {', '.join(unknown[:4])}")
+        print(f"note        {len(unknown)} line(s) of {gate.NAME} name no "
+              f"photo of this job: {', '.join(unknown[:4])}")
     back = [m for m in marks if m.back]
     if back:
-        sys.exit(f"error: {gate.NAME} ainda marca {len(back)} foto(s) para "
-                 f"refazer:\n       {', '.join(m.key for m in back[:8])}\n"
-                 "       Rode --rework primeiro (é grátis), ou apague essas linhas.")
+        sys.exit(f"error: {gate.NAME} still marks {len(back)} photo(s) to "
+                 f"redo:\n       {', '.join(m.key for m in back[:8])}\n"
+                 "       Run --rework first (it is free), or delete those lines.")
 
     # Record, then delete scratch, then hand over. A crash leaves a recorded
     # decision with unfinished work — recoverable — rather than finished work
@@ -267,7 +267,7 @@ def approve(job: Path, edits: Path, marks_dir: Path) -> None:
                     marks_dir / gate.LAUNCHER):
         if scratch.exists():
             scratch.unlink()
-    print(f"aprovado    {jobs.short(job)} · {len(photos)} foto(s)")
+    print(f"approved    {jobs.short(job)} · {len(photos)} photo(s)")
     # Built beside, then renamed into place: `3_delivery/` appears holding every
     # final or does not appear at all, so no stage ever shows half a delivery.
     finals = sorted(p for p in marks_dir.glob(f"*{SUFFIX}*.jpg") if p.is_file())
@@ -275,7 +275,7 @@ def approve(job: Path, edits: Path, marks_dir: Path) -> None:
     for f in finals:
         f.rename(build / f.name)
     dest = jobs.enter(job, "delivery", build=build)
-    print(f"entregue    {len(finals)} foto(s) -> {paths.rel(dest)}")
+    print(f"delivered   {len(finals)} photo(s) -> {paths.rel(dest)}")
 
 
 def deliver_now(job: Path) -> None:
@@ -345,8 +345,8 @@ def main() -> None:
     # it. Marking is free here, so this is about time and about a shortcut meaning
     # one thing on every page — not about money.
     if args.page_only:
-        write_review(job, edits, marks_dir, "sem run")
-        print("\nQuando estiver bom:\n  " + paths.cmd("approve", n))
+        write_review(job, edits, marks_dir, "no run")
+        print("\nWhen it is good:\n  " + paths.cmd("approve", n))
         serve_gate(job, marks_dir, args.serve, len(photos))
         return
 
@@ -354,15 +354,15 @@ def main() -> None:
     if args.rework:
         marks, unknown = resolve(edits, marks_dir)
         if unknown:
-            print(f"nota        {len(unknown)} linha(s) ignoradas: "
+            print(f"note        {len(unknown)} line(s) ignored: "
                   f"{', '.join(unknown[:4])}")
         back = [m for m in marks if m.back]
         if not back and not any(m.opts for m in marks):
-            sys.exit(f"error: {gate.NAME} não marca nenhuma foto para refazer.")
+            sys.exit(f"error: {gate.NAME} marks no photo to redo.")
         fold_gate(job, marks, approved=len(photos) - len(back))
         overrides = {m.key: m.opts for m in marks if m.back or m.opts}
         removed = jobs.drop_results(marks_dir, [m.key for m in back], SUFFIX)
-        print(f"rework      {len(back)} foto(s), {removed} arquivo(s) apagado(s)")
+        print(f"rework      {len(back)} photo(s), {removed} file(s) deleted")
         # Same reason as the edit stage: the marks are in gate.md now, and a
         # stale gate.txt would block the approval permanently.
         (marks_dir / gate.NAME).unlink(missing_ok=True)
@@ -374,15 +374,15 @@ def main() -> None:
     skipped = len(photos) - len(todo)
 
     if not todo:
-        print(f"{jobs.short(job)}: as {len(photos)} foto(s) já estão marcadas — "
-              "use --rebrand para refazer todas")
-        write_review(job, edits, marks_dir, "sem run")
-        print("\nQuando estiver bom:\n  " + paths.cmd("approve", n))
+        print(f"{jobs.short(job)}: all {len(photos)} photo(s) are already marked — "
+              "use --rebrand to redo them all")
+        write_review(job, edits, marks_dir, "no run")
+        print("\nWhen it is good:\n  " + paths.cmd("approve", n))
         serve_gate(job, marks_dir, args.serve, len(photos))
         return
 
-    print(f"\n{jobs.short(job)} · {len(todo)} foto(s)"
-          f"{f' ({skipped} já marcadas)' if skipped else ''} · sem API, sem custo")
+    print(f"\n{jobs.short(job)} · {len(todo)} photo(s)"
+          f"{f' ({skipped} already marked)' if skipped else ''} · no API, no cost")
 
     t_start = time.time()
     facts: "dict[str, dict]" = {}
@@ -391,8 +391,8 @@ def main() -> None:
     for i, photo in enumerate(todo, 1):
         edit = jobs.result_of(edits, photo, SOURCE)
         if not edit:
-            failed.append(f"{photo.stem}: sem {SOURCE}.jpg — "
-                          f"{paths.rel(edits)} está incompleto?")
+            failed.append(f"{photo.stem}: no {SOURCE}.jpg — "
+                          f"is {paths.rel(edits)} incomplete?")
             continue
         o = overrides.get(photo.stem, {})
         try:
@@ -421,24 +421,24 @@ def main() -> None:
     tally = {}
     for f in facts.values():
         tally[f["ink"]] = tally.get(f["ink"], 0) + 1
-    summary = (f"{len(facts)} marcadas · {tally.get(mark.DARK, 0)} preta · "
-               f"{tally.get(mark.LIGHT, 0)} branca · "
-               f"{sum(1 for f in facts.values() if f['glow'])} com glow · {wall}")
+    summary = (f"{len(facts)} marked · {tally.get(mark.DARK, 0)} black · "
+               f"{tally.get(mark.LIGHT, 0)} white · "
+               f"{sum(1 for f in facts.values() if f['glow'])} with glow · {wall}")
     if failed:
-        summary += f" · {len(failed)} falhas"
+        summary += f" · {len(failed)} failed"
     print(f"\n=== {jobs.short(job)}: {summary} ===")
     for line in failed:
-        print(f"FALHOU      {line}")
+        print(f"FAILED      {line}")
 
-    jobs.log_run(job, [f"Marca: {summary}"])
+    jobs.log_run(job, [f"Watermark: {summary}"])
     write_review(job, edits, marks_dir, wall, overrides)
-    paths.notify(f"{jobs.short(job)} — marca", summary)
+    paths.notify(f"{jobs.short(job)} — watermark", summary)
 
-    print("\nO recorte 1:1 na página é o que importa. Se algo estiver errado:\n"
-          "  marque e aperte 'Refazer as marcadas' — ou, sem servidor:\n"
-          f"  'Copiar marcações', cole em {paths.rel(marks_dir / gate.NAME)}, e\n  "
+    print("\nThe 1:1 crop on the page is what matters. If something is wrong:\n"
+          "  mark it and press 'Redo marked' — or, without a server:\n"
+          f"  copy the marks, paste them into {paths.rel(marks_dir / gate.NAME)}, and\n  "
           + paths.cmd("mark", n, "--rework")
-          + "\n\nou aprove, que entrega o trabalho:\n  "
+          + "\n\nor approve, which delivers the job:\n  "
           + paths.cmd("approve", n))
     serve_gate(job, marks_dir, args.serve, len(photos))
 

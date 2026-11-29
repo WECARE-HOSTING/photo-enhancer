@@ -737,6 +737,6 @@ def failure_summary(errors: "list[str]") -> str:
     kinds = {e.split(":", 1)[0].strip() for e in errors}
     if len(kinds) > 1:
         return ""
-    return (f"as {len(errors)} falharam com o mesmo erro ({kinds.pop()}) — isto "
-            "não é problema de foto.\n            Confira o FAL_KEY e o status "
-            "da fal.ai antes de rodar de novo.")
+    return (f"all {len(errors)} failed with the same error ({kinds.pop()}) — this "
+            "is not a photo problem.\n            Check the FAL_KEY and fal.ai's "
+            "status before running again.")

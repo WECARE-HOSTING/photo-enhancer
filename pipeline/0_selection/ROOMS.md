@@ -1,16 +1,16 @@
-# Ambientes
+# Rooms
 
 _Last updated: 2026-08-02_
 
 The canonical vocabulary for room names. Every photo that leaves
-`0 - selection/` is named after one of the slugs in the table below —
-`BEDROOM_02_0001.jpg` — and keeps that name through `1 - edit/`,
-`2 - marca dagua/` and `3 - completed/`. Nothing renames it again.
+`0_selection/` is named after one of the slugs in the table below —
+`BEDROOM_02_0001.jpg` — and keeps that name through `1_edit/`,
+`2_watermark/` and `3_delivery/`. Nothing renames it again.
 
 Read fresh on every run of `0 - selection/cull.py`, the way `RULES.md` is, so an
 edit here lands on the next run.
 
-**When a photographer's word maps to the wrong ambiente twice, add it to the
+**When a photographer's word maps to the wrong room twice, add it to the
 Synonyms column** — not to the catalogue of a single shoot. A synonym fixed here
 is fixed for every property after it.
 
@@ -77,7 +77,7 @@ reason; adding one that is a prefix and *earlier in the label* is not.
 
 **`condomínio` is deliberately not a synonym of anything.** A folder named
 `3_Condomínio/` holds the gym, the lobby, the party room and the pool deck all at
-once, so mapping the folder's name to one ambiente would confidently mislabel most
+once, so mapping the folder's name to one room would confidently mislabel most
 of it. With no keyword to match it falls to `UNIDENTIFIED` and the vision pass
 names each photo on its own — which is the whole point of having one. Resist the
 urge to add it.
@@ -283,22 +283,22 @@ markdown fence:
 
 ## How this file is read
 
-`0 - selection/ambientes.py` reads it fresh on every run and takes:
+`pipeline/0_selection/rooms.py` reads it fresh on every run and takes:
 
-- the **vocabulary** table, as ambiente → categoria + synonyms
+- the **vocabulary** table, as room code → category + synonyms
 - the **property codes** table, as prefixes stripped before any keyword is matched
 - **three prompt blocks**, verbatim, each the system prompt for a different
   question `vision.py` asks
 
 | Block | The question | Sent when |
 |---|---|---|
-| `===== CONFIRM PROMPT` | "The photographer called this a Cozinha — is it?" | the label maps to an ambiente |
+| `===== CONFIRM PROMPT` | "Is this the room the photographer's label says?" | the label maps to a room code |
 | `===== NAME PROMPT` | "What room is this photograph of?" | there is no usable label — **one photograph per call** |
-| `===== SPLIT PROMPT` | "Which of these bedrooms are the same bedroom?" | an ambiente holds 2+ photographs |
+| `===== SPLIT PROMPT` | "Which of these bedrooms are the same bedroom?" | a room code holds 2+ photographs |
 
 Each block runs from its own marker line to the next marker line, and the last
 one ends at `===== END OF ROOMS`. All four `=====` lines must stay exactly as
-they are: `ambientes.py` refuses to run without any of them, rather than risk
+they are: `rooms.py` refuses to run without any of them, rather than risk
 sending this documentation to the model as part of a prompt — the same guard
 `cull.py` puts on `RULES.md` and `enhance.py` puts on `PROMPT.md`.
 

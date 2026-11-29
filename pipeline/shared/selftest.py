@@ -62,8 +62,8 @@ behind the mark in `6_Banheiro_3` are busy enough to turn the glow on.
 2. At selection, the verbs of the later stages are refused, naming the stage
    the job is at and the command that applies.
 3. `select`: classified and ranked through the fake vision.
-4. `select --free` after `rooms.md` is edited the way the sheet's 'Salvar e
-   re-cortar' writes it — one unlabelled photo and one labelled photo moved into
+4. `select --free` after `rooms.md` is edited the way the sheet's 'Save and
+   re-cut' writes it — one unlabelled photo and one labelled photo moved into
    rooms that exist, one sent to a second room of the same kind.
 5. `picks.txt` exactly as the sheet writes it, one line carrying a note; a full
    `select` reads it back and it outranks the ranking pass.
@@ -232,16 +232,16 @@ WALK = ["LIVING_01", "KITCHEN_01", "SUITE_01", "BEDROOM_01", "BATHROOM_01", "LAU
 
 # What the person does on the pages.
 MOVE_TO_ROOM = ("IMG_4821.JPG", "LIVING_01")          # 'the model got this one wrong'
-MOVE_TO_NEW = ("5_Quarto_4.JPG", "BEDROOM")          # '+ novo BEDROOM'
+MOVE_TO_NEW = ("5_Quarto_4.JPG", "BEDROOM")          # the sheet's new-room option
 MOVE_LABELLED = ("2_Sala Cobertura_13.JPG", "KITCHEN_01")   # a labelled photo, to a room that exists
-PICK_NOTE = "luz da janela, a melhor das cinco"
+PICK_NOTE = "window light, the best of the five"
 PICKS = ["2_Sala Cobertura_11.JPG", "IMG_4821.JPG", "3_Cozinha_2.JPG",
          "4_Suíte 1_1.JPG", "5_Quarto_1.JPG", "5_Quarto_4.JPG",
          "6_Banheiro_3.JPG", "DSC_0101.JPG"]        # + the near-duplicate's second frame
 UNREADABLE = "3_Cozinha_2.JPG"                      # broken on purpose in step 6
-ASK = "a luminária da mesa lateral sumiu, devolva ela acesa"
-KEEP_NOTE = "a bancada clareou um pouco, mas passa"
-INK_NOTE = "a marca some contra o teto"
+ASK = "the side-table lamp vanished — put it back, lit"
+KEEP_NOTE = "the counter got a little brighter, but it passes"
+INK_NOTE = "the mark disappears against the ceiling"
 
 POISON = '''\
 # Planted by pipeline/shared/selftest.py ahead of the real package. Under PE_FAKE nothing
@@ -402,9 +402,9 @@ class GatePage(HTMLParser):
                 self.radios.setdefault(a["data-key"], []).append(a.get("value") or "")
 
 
-PICKS_HEADER = ('# picks.txt — uma cena por linha, na ordem da galeria.\n'
-                '# Um "+" junta os quadros de um bracket numa foto só.\n'
-                '# Depois de um "#" é comentário, e vai para o registro do trabalho.\n')
+PICKS_HEADER = ('# picks.txt — one scene per line, in gallery order.\n'
+                '# A "+" joins the frames of a bracket into one photo.\n'
+                '# After a "#" is a comment, and it goes into the job record.\n')
 
 
 def picks_text(sheet: Sheet, chosen: "set[str]", notes: "dict[str, str]") -> str:
@@ -967,7 +967,7 @@ def step_select_free(t: Test) -> None:
 
     move(MOVE_TO_ROOM[0], MOVE_TO_ROOM[1])
     new = move(MOVE_TO_NEW[0], "new:" + MOVE_TO_NEW[1])
-    check(new == f"{MOVE_TO_NEW[1]}_02", f"'+ novo {MOVE_TO_NEW[1]}' would make {new}")
+    check(new == f"{MOVE_TO_NEW[1]}_02", f"a new {MOVE_TO_NEW[1]} would make {new}")
     move(MOVE_LABELLED[0], MOVE_LABELLED[1])
     want = {f: room for g, room in zip(groups, rooms) for f in g}
     text, changed = catalog_text(sheet.payload, want)
@@ -1026,7 +1026,7 @@ def step_picks(t: Test) -> None:
     # A full select — the rooms checked again and the ranking pass run again —
     # so that the file has something fresh to outrank.
     p = t.pe("select", N, "--no-serve")
-    check(f"picks       {len(chosen)} marcação(ões) restaurada(s) de picks.txt — o arquivo manda"
+    check(f"picks       {len(chosen)} tick(s) restored from picks.txt — the file decides"
           in p.stdout, "the re-run did not say it restored the picks")
     sheet = Sheet(t.sel / "review.html")
     check(sheet.ticked() == chosen, "the sheet's ticks are not exactly picks.txt")
@@ -1130,7 +1130,7 @@ def edit_size(name: str, src: str) -> "tuple[int, int]":
 
 def step_edit(t: Test) -> None:
     p = t.pe("edit", N, "--no-serve")
-    check(f"=== {JOB}: 9 ok · 0 falhas" in p.stdout, "the edit run did not do 9")
+    check(f"=== {JOB}: 9 ok · 0 failed" in p.stdout, "the edit run did not do 9")
     for name, src in t.state["names"].items():
         stem = Path(name).stem
         edit, log = t.edit / f"{stem}_edit.jpg", t.edit / f"{stem}_log.md"
@@ -1142,7 +1142,7 @@ def step_edit(t: Test) -> None:
     for f in ("review.html", "gate.txt", "Open.command"):
         check((t.edit / f).is_file(), f"no 1_edit/{f}")
     check(not live_lines(t.edit / "gate.txt"), "gate.txt is not the empty stub")
-    check("- Phase: 1 — edição" in (t.job / "job.md").read_text(encoding="utf-8"),
+    check("- Phase: 1 — edit" in (t.job / "job.md").read_text(encoding="utf-8"),
           "job.md has no phase-1 run block")
     check(t.stage_folders() == [S0, S1], "the edit run made a stage folder")
     check(next_line(p) == f"./pe approve {N}", f"edit's next is {next_line(p)!r}")
@@ -1160,19 +1160,19 @@ def step_missing_edit(t: Test) -> None:
     victim = "KITCHEN_01_0001"
     (t.edit / f"{victim}_edit.jpg").unlink()
     p = t.pe("approve", N, code=1)
-    check(f"error: 1 foto(s) de {JOB} não têm resultado:" in p.stderr and victim in p.stderr,
+    check(f"error: 1 photo(s) of {JOB} have no result:" in p.stderr and victim in p.stderr,
           "approve did not refuse a job with a missing edit")
     check(t.stage_folders() == [S0, S1], "the refused approve moved the job on")
     check(next_line(p) == f"./pe edit {N}", f"with an edit missing, next is {next_line(p)!r}")
 
     paid = hashes(t.edit)
     p = t.pe("develop", N, "--force", code=1)
-    check("já tem 8 resultado(s) pagos" in p.stderr, "develop --force did not refuse over paid edits")
+    check("already holds 8 paid result(s)" in p.stderr, "develop --force did not refuse over paid edits")
     check(hashes(t.edit) == paid, "the refused develop --force touched 1_edit/")
 
     before = mtimes(t.edit, "*_edit.jpg")
     p = t.pe("edit", N, "--no-serve")
-    check(f"{JOB} · edição · 1 foto(s) (8 já prontas, puladas)" in p.stdout,
+    check(f"{JOB} · edit · 1 photo(s) (8 already done, skipped)" in p.stdout,
           "the re-run did not do exactly the missing one")
     check((t.edit / f"{victim}_edit.jpg").is_file(), f"{victim} still has no edit")
     check(mtimes(t.edit, "*_edit.jpg").items() >= before.items(), "the re-run rewrote another edit")
@@ -1194,7 +1194,7 @@ def step_rework(t: Test) -> None:
         return p
 
     p = refused(gate_text(page, {target: (True, "", ""), kept: (False, KEEP_NOTE, "")}),
-                "error: 1 foto(s) marcada(s) sem comentário:")
+                "error: 1 photo(s) marked with no comment:")
     check(target in p.stderr, "the refusal does not name the silent photo")
     refused(gate_text(page, {kept: (False, KEEP_NOTE, "")}), "has only `note` lines")
     # A request in the grammar before this one, a bare name: an error naming the
@@ -1208,8 +1208,8 @@ def step_rework(t: Test) -> None:
     check(next_line(p) == f"./pe edit {N} --rework",
           f"with a photo sent back, status says {next_line(p)!r}")
     p = t.pe("edit", N, "--rework", "--no-serve")
-    check(f"retoque     1 foto(s) de volta: {target}" in p.stdout
-          and f"{JOB} · retoque · 1 foto(s)" in p.stdout, "--rework did not retouch just the one")
+    check(f"retouch     1 photo(s) back: {target}" in p.stdout
+          and f"{JOB} · retouch · 1 photo(s)" in p.stdout, "--rework did not retouch just the one")
     shelved = t.edit / f"{target}_edit_r1.jpg"
     check(shelved.is_file() and shelved.read_bytes() == old, "the old edit was not shelved as _edit_r1")
     check((t.edit / f"{target}_edit.jpg").read_bytes() != old, "the edit did not change")
@@ -1223,7 +1223,7 @@ def step_rework(t: Test) -> None:
     check("## edit · round 1 · " in rec and f"| `{target}` | redo | {ASK} |" in rec
           and f"| `{kept}` | ok | {KEEP_NOTE} |" in rec, "gate.md does not record the round")
     check(not live_lines(gate), "gate.txt was not reset after the retouch")
-    check("- Phase: 3 — retoque" in (t.job / "job.md").read_text(encoding="utf-8"),
+    check("- Phase: 3 — retouch" in (t.job / "job.md").read_text(encoding="utf-8"),
           "job.md has no phase-3 run block")
     check(f'data-c="{target}_edit_r1.jpg"' in (t.edit / "review.html").read_text(encoding="utf-8"),
           "the page does not show the replaced edit as a third pane")
@@ -1237,15 +1237,15 @@ def step_edit_approve(t: Test) -> None:
     page = GatePage(t.edit / "review.html")
     write_like_server(t.edit / "gate.txt", gate_text(page, {"LIVING_01_0002": (True, "", "")}))
     p = t.pe("approve", N, code=1)
-    check("error: gate.txt ainda marca 1 foto(s) para refazer:" in p.stderr
+    check("error: gate.txt still marks 1 photo(s) to redo:" in p.stderr
           and "LIVING_01_0002" in p.stderr, "approve did not refuse a photo marked to go back")
     check(t.stage_folders() == [S0, S1], "the refused approve moved the job on")
 
-    # 'Limpar' takes the ticks off; what is written in a box stays, as a note.
+    # Clearing takes the ticks off; what is written in a box stays, as a note.
     write_like_server(t.edit / "gate.txt", gate_text(page, {kept: (False, KEEP_NOTE, "")}))
     p = t.pe("approve", N)
-    check("descartado  1 versão(ões) anterior(es) de retoque" in p.stdout
-          and f"aprovado    {JOB} · 9 foto(s)" in p.stdout, "approve did not say what it did")
+    check("discarded   1 earlier retouch version(s)" in p.stdout
+          and f"approved    {JOB} · 9 photo(s)" in p.stdout, "approve did not say what it did")
     check(t.stage_folders() == [S0, S1, S2], f"the job holds {t.stage_folders()}")
     check(not any(t.wm.iterdir()), "2_watermark/ was born holding something")
     for f in ("review.html", "gate.txt", "Open.command"):
@@ -1265,7 +1265,7 @@ def step_edit_approve(t: Test) -> None:
 
 def step_mark(t: Test) -> None:
     p = t.pe("mark", N, "--no-serve")
-    check(f"=== {JOB}: 9 marcadas" in p.stdout, "the mark was not put on 9")
+    check(f"=== {JOB}: 9 marked" in p.stdout, "the mark was not put on 9")
     for name, src in t.state["names"].items():
         final = t.wm / f"{Path(name).stem}_final.jpg"
         check(final.is_file() and size_of(final) == edit_size(name, src), f"{final.name} missing or resized")
@@ -1286,8 +1286,8 @@ def step_mark(t: Test) -> None:
                       gate_text(page, {target: (True, INK_NOTE, f"ink={force}")}))
     before = mtimes(t.wm, "*_final.jpg")
     p = t.pe("mark", N, "--rework", "--no-serve")
-    check("rework      1 foto(s), 1 arquivo(s) apagado(s)" in p.stdout
-          and f"{JOB} · 1 foto(s) (8 já marcadas) · sem API, sem custo" in p.stdout,
+    check("rework      1 photo(s), 1 file(s) deleted" in p.stdout
+          and f"{JOB} · 1 photo(s) (8 already marked) · no API, no cost" in p.stdout,
           "--rework did not re-mark just the one")
     after = mtimes(t.wm, "*_final.jpg")
     mine = f"{target}_final.jpg"
@@ -1303,7 +1303,7 @@ def step_mark(t: Test) -> None:
 
     before = mtimes(t.wm, "*_final.jpg")
     p = t.pe("mark", N, "--rebrand", "--no-serve")
-    check(f"{JOB} · 9 foto(s) · sem API, sem custo" in p.stdout, "--rebrand did not re-mark all")
+    check(f"{JOB} · 9 photo(s) · no API, no cost" in p.stdout, "--rebrand did not re-mark all")
     after = mtimes(t.wm, "*_final.jpg")
     check(all(after[k] != v for k, v in before.items()), "--rebrand left a photo unmarked")
     # v1: a forced ink lasts one run — `--rebrand` puts the measured one back.
@@ -1315,7 +1315,7 @@ def step_deliver(t: Test) -> None:
     finals = hashes(t.wm)
     # No remote configured — DRIVE_REMOTE set, and empty, so no `.env` can fill it.
     p = t.pe("approve", N, env={"DRIVE_REMOTE": ""})
-    check(f"aprovado    {JOB} · 9 foto(s)" in p.stdout, "the mark's approval did not say so")
+    check(f"approved    {JOB} · 9 photo(s)" in p.stdout, "the mark's approval did not say so")
     check(f"!! NOT DELIVERED  {JOB} stays on this disk, approved, at delivery; nothing "
           "was removed." in p.stderr and "DRIVE_REMOTE is not set" in p.stderr
           and f"!! When that is fixed: ./pe upload {N}" in p.stderr,
@@ -1473,7 +1473,7 @@ def step_restore(t: Test) -> None:
 
 def step_reapprove(t: Test) -> None:
     p = t.pe("approve", N)
-    check(f"aprovado    {JOB} · 9 foto(s)" in p.stdout and f"archived    {JOB} · " in p.stdout,
+    check(f"approved    {JOB} · 9 photo(s)" in p.stdout and f"archived    {JOB} · " in p.stdout,
           "the second approval did not archive the job")
     archived(t, p)
     copy = hashes(t.copy)
@@ -1509,7 +1509,7 @@ def stand_in(t: Test) -> Path:
 def step_upload_fails(t: Test) -> None:
     t.pe("restore", N)
     p = t.pe("approve", N, env={"PE_RCLONE": str(stand_in(t))})
-    check(f"aprovado    {JOB} · 9 foto(s)" in p.stdout and f"DONE approve {JOB}" in p.stdout,
+    check(f"approved    {JOB} · 9 photo(s)" in p.stdout and f"DONE approve {JOB}" in p.stdout,
           "the approval did not stand when the upload failed")
     check(f"!! NOT DELIVERED  {JOB} stays on this disk, approved, at delivery;" in p.stderr
           and "rclone copy exited 1" in p.stderr
@@ -1704,8 +1704,8 @@ def parsers(scratch: Path) -> int:
     shoot = scratch / "shoot"
     shoot.mkdir()
     (shoot / "picks.txt").write_bytes((
-        "# picks.txt — uma cena por linha, na ordem da galeria.\r\n"
-        "2_Sala Cobertura_11.JPG   # luz da janela, a melhor\r\n"
+        "# picks.txt — one scene per line, in gallery order.\r\n"
+        "2_Sala Cobertura_11.JPG   # window light, the best\r\n"
         "\r\n"
         "DSC_0001.NEF+DSC_0002.NEF + DSC_0003.NEF\r\n"
         f"  {NFD('4_Suíte 1_1.JPG')}  \r\n"
@@ -1714,7 +1714,7 @@ def parsers(scratch: Path) -> int:
     eq("gate.picks scenes", scenes, [["2_Sala Cobertura_11.JPG"],
                                      ["DSC_0001.NEF", "DSC_0002.NEF", "DSC_0003.NEF"],
                                      [NFD("4_Suíte 1_1.JPG")], ["IMG_4821.JPG"]])
-    eq("gate.picks notes", notes, {"2_Sala Cobertura_11.JPG": "luz da janela, a melhor"})
+    eq("gate.picks notes", notes, {"2_Sala Cobertura_11.JPG": "window light, the best"})
     eq("gate.picks missing file", gate.picks(scratch / "nobody"), ([], {}))
 
     # rooms.read_catalog — a hand-edited catalogue: an edit, a split, a typo,
@@ -1728,10 +1728,10 @@ def parsers(scratch: Path) -> int:
         "| LIVING | LIVING | 01 | Sala Cobertura | `2_Sala Cobertura_11.JPG` | filename | — |",
         "| KITCHEN | LIVING | 01 | Sala Cobertura | `2_Sala Cobertura_13.JPG` | manual | — |",
         "| BEDROOM   | BEDROOM | 02 | Quarto | `5_Quarto_4.JPG` | manual | — |",
-        "| quarto | BEDROOM | 01 | Quarto | `5_Quarto_3.JPG` | filename | — |",
-        f"| SUITE | — | x1 | {NFD('Suíte 1')} | `{NFD('4_Suíte 1_1.JPG')}` | keyword | olhar |",
+        "| bedroom | BEDROOM | 01 | Quarto | `5_Quarto_3.JPG` | filename | — |",
+        f"| SUITE | — | x1 | {NFD('Suíte 1')} | `{NFD('4_Suíte 1_1.JPG')}` | keyword | check it |",
         "| BATHROOM | BATHROOM | 01 | — | — | filename | — |",
-        "| LIVING | LIVING | 01 | a | `b.JPG` | filename | — | demais |", ""]), encoding="utf-8")
+        "| LIVING | LIVING | 01 | a | `b.JPG` | filename | — | one too many |", ""]), encoding="utf-8")
     rows = rooms.read_catalog(cat)
     fold = rooms.fold_name
     eq("read_catalog keys", sorted(rows), sorted(fold(n) for n in (
@@ -1743,7 +1743,7 @@ def parsers(scratch: Path) -> int:
     eq("read_catalog split", r and (r.code, r.index, r.edited, r.source), ("BEDROOM", 2, False, "manual"))
     r = rows.get(fold(NFC("4_Suíte 1_1.JPG")))
     eq("read_catalog NFD row by NFC key", r and (r.seen, r.index, r.label, r.note, r.filename),
-       ("", 1, NFD("Suíte 1"), "olhar", NFD("4_Suíte 1_1.JPG")))
+       ("", 1, NFD("Suíte 1"), "check it", NFD("4_Suíte 1_1.JPG")))
     eq("fold_name NFC == NFD", fold(NFD("4_Suíte 1_1.JPG")), fold(NFC("4_Suíte 1_1.JPG")))
     eq("read_catalog no catalogue", rooms.read_catalog(scratch / "nobody"), {})
 

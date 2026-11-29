@@ -2,7 +2,7 @@
 """Phase 3 — one photo, one sentence the human wrote, no rules attached.
 
     ./_config/.venv/bin/python "pipeline/1_edit/retouch.py" \\
-        "jobs/Job_0029_Casa/1_edit/LIVING_01_0001.jpg" "põe a pessoa da janela de volta"
+        "jobs/Job_0029_Casa/1_edit/LIVING_01_0001.jpg" "put the person at the window back"
 
 Normally driven by `pipeline/1_edit/batch.py --rework`, which reads the sentences out of
 `gate.txt`. The CLI above exists for trying one by hand.
@@ -253,9 +253,9 @@ def run(source: Path, edit: Path, instruction: str,
 
     upload_bytes, mime_type, edit_w, edit_h, sent_size = fal.prepare_upload(edit)
 
-    emit(f"retoque     {edit.name}  {edit_w}x{edit_h}")
-    emit(f"instrução   {instruction}")
-    emit(f"prompt      {PROMPT_PATH.name} #{frame_id} + a sua frase  "
+    emit(f"retouch     {edit.name}  {edit_w}x{edit_h}")
+    emit(f"instruction {instruction}")
+    emit(f"prompt      {PROMPT_PATH.name} #{frame_id} + your sentence  "
          f"({len(prompt)} chars)")
     emit(f"model       {model}")
 
@@ -277,7 +277,7 @@ def run(source: Path, edit: Path, instruction: str,
     # image 2 is the original. Swap these and the frame text describes the wrong
     # picture, which is worse than sending no frame at all.
     payload["image_urls"] = [edit_url, original_url]
-    emit(f"uploaded    {t_upload:.1f}s · 2 imagens")
+    emit(f"uploaded    {t_upload:.1f}s · 2 images")
 
     t = time.time()
     try:
@@ -312,8 +312,8 @@ def run(source: Path, edit: Path, instruction: str,
     t_download = time.time() - t
     t_total = time.time() - t_start
 
-    emit(f"guardado    {paths.rel(shelved)}" if shelved else
-         "guardado    (não havia edit anterior para guardar)")
+    emit(f"shelved     {paths.rel(shelved)}" if shelved else
+         "shelved     (there was no previous edit to keep)")
     emit(f"saved       {paths.rel(edit)}  {out_w}x{out_h}")
 
     n = next_round(log)
@@ -354,7 +354,7 @@ def run(source: Path, edit: Path, instruction: str,
                        "recorded here._\n", encoding="utf-8")
     with log.open("a", encoding="utf-8") as fh:
         fh.write("\n".join(block) + "\n")
-    emit(f"logged      {paths.rel(log)} · retoque {n}")
+    emit(f"logged      {paths.rel(log)} · retouch {n}")
     emit(f"done        {t_total:.0f}s total")
     return edit
 

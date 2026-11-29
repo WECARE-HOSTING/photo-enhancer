@@ -24,7 +24,7 @@ different building, a different sky. Fuse the bracket first and it is given the
 view that was actually there.
 
 The picks land in the job's `1_edit/` under the name they keep for the rest of
-their lives — `LIVING_01_0002.jpg`. The ambiente and the room were settled by
+their lives — `LIVING_01_0002.jpg`. The room and its index were settled by
 `cull.py` and are read from `rooms.md`; the only thing decided here is the
 number, because only here is it known which photographs were actually picked.
 Numbering earlier would leave gaps where the unpicked ones were.
@@ -126,8 +126,8 @@ def read_picks(shoot: Path) -> "tuple[list[list[str]], dict[str, str]]":
     if not path.exists():
         sys.exit(f"error: no {rel(path)}.\n"
                  f"       Open {gate.PAGE}, tick your choices, "
-                 "press 'Copiar picks',\n"
-                 f"       and paste it into {rel(path)}.")
+                 "press 'Save picks.txt' —\n"
+                 f"       or copy the picks and paste them into {rel(path)}.")
     scenes, notes = gate.picks(shoot)
     if not scenes:
         sys.exit(f"error: {rel(path)} lists no photos")
@@ -230,9 +230,9 @@ def write_output(rgb: np.ndarray, dest: Path) -> "tuple[int, int]":
 def assign_names(resolved: "list[list[Path]]",
                  catalog: "dict[str, rooms.Row]"
                  ) -> "tuple[list[str], list[str]]":
-    """Name every pick `AMBIENTE_NN_NNNN.jpg`. Returns (names, problems).
+    """Name every pick `CODE_NN_NNNN.jpg`. Returns (names, problems).
 
-    The ambiente and the room come from `rooms.md` and are not second-guessed
+    The room and its index come from `rooms.md` and are not second-guessed
     here — `cull.py` decided them, with a model's help and possibly with yours, and
     this script's whole contract is that it does not reconsider. All that is added
     is the counter, restarted per room and following the order of `picks.txt`,
@@ -331,10 +331,10 @@ def main() -> None:
         paid = sorted(edit_dir.glob("*_edit*.jpg"))
         if paid:
             sys.exit(
-                f"error: {rel(edit_dir)} já tem {len(paid)} resultado(s) pagos "
-                "da fal.ai dentro.\n       --force apagaria os arquivos, os "
-                "logs que dizem qual prompt os fez, e\n       a página de revisão. "
-                "Apague a pasta à mão se é isso mesmo que você quer.")
+                f"error: {rel(edit_dir)} already holds {len(paid)} paid result(s) "
+                "from fal.ai.\n       --force would delete them, the "
+                "logs that say which prompt made them, and\n       the review page. "
+                "Delete the folder by hand if that is really what you want.")
     else:
         jobs.require_stage(job, STAGE)
     shoot = paths.stage_dir(job, STAGE)
@@ -439,10 +439,10 @@ def main() -> None:
         shutil.rmtree(build, ignore_errors=True)
         raise
 
-    paths.notify(jobs.short(job), f"{tally['ok']} reveladas · pronto para editar")
-    print(f"\n{jobs.short(job)} está pronto em {rel(edit_dir)} — estes "
-          f"{tally['ok']} nome(s) são finais e\nnada mais renomeia: `enhance.py` "
-          "só acrescenta `_edit`, `mark.py` só `_final`.\n")
+    paths.notify(jobs.short(job), f"{tally['ok']} developed · ready to edit")
+    print(f"\n{jobs.short(job)} is ready in {rel(edit_dir)} — these "
+          f"{tally['ok']} name(s) are final and\nnothing renames them again: "
+          "`enhance.py` only appends `_edit`, `mark.py` only `_final`.\n")
     print("  " + paths.cmd("edit", jobs.number(job)))
 
 

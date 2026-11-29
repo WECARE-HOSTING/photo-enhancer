@@ -136,10 +136,10 @@ def safe_join(root: Path, name: str) -> Path:
     """`root / name`, or a refusal. Defence in depth behind `Action.writes`:
     the name never comes from a request, and this makes sure it cannot start."""
     if not name or name != Path(name).name or name in {".", ".."}:
-        raise ValueError(f"não é um nome de arquivo: {name!r}")
+        raise ValueError(f"not a file name: {name!r}")
     dest = (Path(root) / name).resolve()
     if dest.parent != Path(root).resolve():
-        raise ValueError(f"{name!r} sairia da pasta servida")
+        raise ValueError(f"{name!r} would leave the served folder")
     return dest
 
 
@@ -153,7 +153,7 @@ def write_file(root: Path, name: str, text: str) -> int:
     dest = safe_join(root, name)
     body = text.replace("\r\n", "\n").replace("\r", "\n")
     if body.lstrip().startswith(RTF_HEAD):
-        raise ValueError("isso é Rich Text, não texto simples")
+        raise ValueError("that is Rich Text, not plain text")
     if body and not body.endswith("\n"):
         body += "\n"
     scratch = dest.with_suffix(dest.suffix + ".new")
@@ -209,7 +209,7 @@ class Session:
         """Spawn the action's command. Caller holds no lock; this takes it."""
         with self.lock:
             if self.live and not self.live.done.is_set():
-                raise RuntimeError(f"'{self.live.action}' ainda está rodando")
+                raise RuntimeError(f"'{self.live.action}' is still running")
             run = Run(id=len(self.runs) + 1, action=action.name,
                       cmd=action.cmd(), started=time.time())
             run.outcome = action.outcome
@@ -225,7 +225,7 @@ class Session:
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                 start_new_session=True)
         except OSError as e:
-            self._emit(run, f"error: não consegui rodar: {e}")
+            self._emit(run, f"error: could not run it: {e}")
             self._finish(run, 127)
             return run
 
@@ -238,7 +238,7 @@ class Session:
             for line in run.proc.stdout:                 # type: ignore[union-attr]
                 self._emit(run, line.rstrip("\n"))
         except Exception as e:                           # noqa: BLE001
-            self._emit(run, f"error: leitura interrompida: {type(e).__name__}: {e}")
+            self._emit(run, f"error: reading stopped: {type(e).__name__}: {e}")
         finally:
             try:
                 run.proc.stdout.close()                  # type: ignore[union-attr]
@@ -282,37 +282,37 @@ class Session:
     def cancel(self, run: Run) -> str:
         proc = run.proc
         if not proc or run.done.is_set():
-            return "já terminou"
+            return "already finished"
         try:
             os.killpg(os.getpgid(proc.pid), signal.SIGTERM)
         except (ProcessLookupError, PermissionError):
             proc.terminate()
         try:
             proc.wait(timeout=5)
-            return "encerrado"
+            return "stopped"
         except subprocess.TimeoutExpired:
             try:
                 os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
             except (ProcessLookupError, PermissionError):
                 proc.kill()
-            return "morto à força"
+            return "killed"
 
     # ---- the loop
 
     def serve(self, open_browser: bool = True) -> None:
         self.httpd = _Server((HOST, PORT), _handler_for(self))
 
-        print(f"\npágina      {self.url}")
-        print("            os botões dela gravam o arquivo e rodam o passo "
-              "seguinte;\n            Ctrl-C aqui quando terminar de revisar.",
+        print(f"\npage        {self.url}")
+        print("            its buttons write the file and run the next "
+              "step;\n            Ctrl-C here when you are done reviewing.",
               flush=True)
         if open_browser:
             webbrowser.open(self.url)
         try:
             self.httpd.serve_forever(poll_interval=0.3)
         except KeyboardInterrupt:
-            print("\nservidor encerrado. A página parou de funcionar; "
-                  "os arquivos estão todos no disco.")
+            print("\nserver stopped. The page no longer works; "
+                  "the files are all on disk.")
         finally:
             self.httpd.server_close()
 
@@ -376,33 +376,33 @@ def _handler_for(session: Session):
             """Token, origin and generation. Returns the parsed body, or None
             after having already answered with why not."""
             if self.headers.get("X-Gate-Token") != session.token:
-                self._json(403, {"error": "token inválido — abra a URL que o "
-                                          "terminal imprimiu, não uma antiga"})
+                self._json(403, {"error": "invalid token — open the URL the "
+                                          "terminal printed, not an old one"})
                 return None
             origin = self.headers.get("Origin")
             if origin and origin != f"http://{HOST}:{self.server.server_address[1]}":
-                self._json(403, {"error": "origem inesperada"})
+                self._json(403, {"error": "unexpected origin"})
                 return None
             try:
                 length = int(self.headers.get("Content-Length") or 0)
             except ValueError:
                 length = -1
             if not 0 <= length <= MAX_BODY:
-                self._json(413, {"error": "corpo grande demais"})
+                self._json(413, {"error": "body too large"})
                 return None
             try:
                 body = json.loads(self.rfile.read(length) or b"{}")
             except (ValueError, OSError):
-                self._json(400, {"error": "corpo ilegível"})
+                self._json(400, {"error": "unreadable body"})
                 return None
             if not isinstance(body, dict):
-                self._json(400, {"error": "corpo ilegível"})
+                self._json(400, {"error": "unreadable body"})
                 return None
 
             sent = self.headers.get("X-Gate-Gen")
             if sent is not None and sent != str(session.gen):
-                self._json(409, {"error": "esta página é de uma rodada anterior "
-                                          "— recarregue (⌘R) antes de gravar",
+                self._json(409, {"error": "this page is from an earlier round "
+                                          "— reload it (⌘R) before saving",
                                  "gen": session.gen})
                 return None
             return body
@@ -410,7 +410,7 @@ def _handler_for(session: Session):
         def _action(self, body: dict) -> "Action | None":
             found = session.actions.get(str(body.get("action", "")))
             if not found:
-                self._json(404, {"error": f"ação desconhecida: "
+                self._json(404, {"error": f"unknown action: "
                                           f"{body.get('action')!r}"})
             return found
 
@@ -422,8 +422,8 @@ def _handler_for(session: Session):
                 return self._api_get(path[len(API):])
             if session.closed:
                 return self._text(410,
-                    "Este trabalho já saiu desta pasta — a revisão terminou.\n"
-                    "O servidor está encerrando. Nada aqui responde mais.\n")
+                    "This job has left this folder — the review is over.\n"
+                    "The server is shutting down. Nothing here answers any more.\n")
             return super().do_GET()
 
         def _api_get(self, what: str):
@@ -431,7 +431,7 @@ def _handler_for(session: Session):
                 return self._json(200, session.state())
             if what == "stream":
                 return self._stream()
-            return self._json(404, {"error": "não existe"})
+            return self._json(404, {"error": "not found"})
 
         def _stream(self):
             """Server-sent events for one run, replayed from `from` onwards."""
@@ -439,7 +439,7 @@ def _handler_for(session: Session):
             q = parse_qs(urlparse(self.path).query)
             run = session.runs.get(int((q.get("run") or ["0"])[0] or 0))
             if not run:
-                return self._json(404, {"error": "essa rodada não existe"})
+                return self._json(404, {"error": "no such run"})
             start = int((q.get("from") or ["0"])[0] or 0)
 
             self.send_response(200)
@@ -496,7 +496,7 @@ def _handler_for(session: Session):
         def do_POST(self):              # noqa: N802
             path = self.path.split("?", 1)[0]
             if not path.startswith(API):
-                return self._json(404, {"error": "não existe"})
+                return self._json(404, {"error": "not found"})
             body = self._authorised()
             if body is None:
                 return
@@ -507,7 +507,7 @@ def _handler_for(session: Session):
                 return self._run(body)
             if what == "cancel":
                 return self._cancel(body)
-            return self._json(404, {"error": "não existe"})
+            return self._json(404, {"error": "not found"})
 
         def _write(self, action: Action, body: dict) -> "str | None":
             """Returns an error message, or None having written the file."""
@@ -515,13 +515,13 @@ def _handler_for(session: Session):
                 return None
             text = body.get("text")
             if not isinstance(text, str):
-                return "essa ação precisa do texto e ele não veio"
+                return "this action needs the text and none came"
             try:
                 wrote = write_file(session.root, action.writes, text)
             except (ValueError, OSError) as e:
                 return str(e)
-            print(f"gravado     {paths.rel(session.root / action.writes)} "
-                  f"· {wrote} bytes · pela página")
+            print(f"saved       {paths.rel(session.root / action.writes)} "
+                  f"· {wrote} bytes · from the page")
             return None
 
         def _save(self, body: dict):
@@ -539,10 +539,10 @@ def _handler_for(session: Session):
             if not action:
                 return
             if session.closed:
-                return self._json(410, {"error": "esta sessão já terminou"})
+                return self._json(410, {"error": "this session has ended"})
             if session.live and not session.live.done.is_set():
                 return self._json(409, {
-                    "error": f"'{session.live.action}' ainda está rodando",
+                    "error": f"'{session.live.action}' is still running",
                     "run": session.live.id})
             # The file first, in the same request: one confirmation, and what you
             # wrote is on disk even if the command then refuses to run.
@@ -556,13 +556,13 @@ def _handler_for(session: Session):
                 run = session.start(action)
             except RuntimeError as e:
                 return self._json(409, {"error": str(e)})
-            print(f"\nrodando     {run.cmd}\n")
+            print(f"\nrunning     {run.cmd}\n")
             return self._json(200, {"ok": True, "run": run.id, "cmd": run.cmd})
 
         def _cancel(self, body: dict):
             run = session.runs.get(int(body.get("run") or 0))
             if not run:
-                return self._json(404, {"error": "essa rodada não existe"})
+                return self._json(404, {"error": "no such run"})
             return self._json(200, {"ok": True, "how": session.cancel(run)})
 
     return Handler
@@ -577,8 +577,8 @@ def enabled(flag: bool = True) -> bool:
     if os.environ.get(CHILD_ENV):
         # Reachable only through a registry row that forgot `--no-serve`. Loud,
         # because the failure it prevents is a parent blocked forever.
-        print("nota        já existe um servidor; este processo não abre outro "
-              f"({CHILD_ENV})")
+        print("note        a server is already running; this process does not open "
+              f"another ({CHILD_ENV})")
         return False
     if not sys.stdout.isatty():
         # No terminal means nobody can see the URL or press Ctrl-C — an agent, a
@@ -596,18 +596,18 @@ def run(root: Path, page: str, actions: "dict[str, Action]", title: str = "",
 # ------------------------------------------------------------------ self-test
 
 def _demo(folder: str) -> None:
-    """`serve.py <pasta>` — the module on its own. Its buttons run `./pe status`,
+    """`serve.py <folder>` — the module on its own. Its buttons run `./pe status`,
     the one verb that is free and changes nothing."""
     root = Path(folder).resolve()
     page = next((p.name for p in sorted(root.glob("*.html"))), "")
     if not page:
-        sys.exit(f"error: {root} não tem nenhum .html para servir")
+        sys.exit(f"error: {root} has no .html to serve")
     actions = {
-        "save": Action("save", "Salvar", writes="demo.txt",
-                       outcome="none", note="grava demo.txt e mais nada"),
-        "echo": Action("echo", "Rodar ./pe status", writes="demo.txt",
-                       verb="status", danger="só lê, não gasta nada"),
-        "bye": Action("bye", "Encerrar", verb="status", outcome="ends_session"),
+        "save": Action("save", "Save", writes="demo.txt",
+                       outcome="none", note="writes demo.txt and nothing else"),
+        "echo": Action("echo", "Run ./pe status", writes="demo.txt",
+                       verb="status", danger="only reads, spends nothing"),
+        "bye": Action("bye", "End", verb="status", outcome="ends_session"),
     }
     Session(root, page, actions, title="demo", counts={"photos": 0}).serve(
         open_browser="--quiet" not in sys.argv)
@@ -617,5 +617,5 @@ if __name__ == "__main__":
     if len(sys.argv) > 1:
         _demo(sys.argv[1])
     else:
-        sys.exit(f"uso: {Path(__file__).name} <pasta com um .html>  "
-                 "(auto-teste; o pipeline importa este módulo)")
+        sys.exit(f"usage: {Path(__file__).name} <folder with an .html>  "
+                 "(a self-test; the pipeline imports this module)")

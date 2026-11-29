@@ -40,19 +40,19 @@ photograph, and neither drops a room entirely.
 
 Which rooms get the extra slots.
 
-**Since 2026-07-31 the category arrives from `AMBIENTES.md`**, which gives every
-canonical ambiente one of the twelve categories below; this table is then read for
+**Since 2026-07-31 the category arrives from `ROOMS.md`**, which gives every
+canonical room code one of the twelve categories below; this table is then read for
 **category → priority**. So a room's category is now decided by a name that was
 checked against the picture, rather than by matching keywords against whatever the
 photographer typed.
 
 The keyword column is still live and still matters. It is the fallback for a room
-with no ambiente yet — which is every room during the provisional pass, before the
+with no room code yet — which is every room during the provisional pass, before the
 naming has run — so an unmatched room still falls to `default` priority and is
 listed in the run's report, never silently absorbed.
 
 **To change which rooms get the spare slots, edit the priority numbers here. To
-change what a room is called, edit `AMBIENTES.md`.** Matching in both files uses
+change what a room is called, edit `ROOMS.md`.** Matching in both files uses
 the same rule: case- and accent-insensitive, and the keyword nearest the *start* of
 the label wins, not the longest one.
 
@@ -256,7 +256,7 @@ Rules for the answer:
   photographs
 
 The *other* vision prompt — the one that decides what a room is called — lives in
-`AMBIENTES.md`, not here. Two files, two questions: this one is about which
+`ROOMS.md`, not here. Two files, two questions: this one is about which
 photographs are good, that one is about what they are of.
 
 The two `=====` marker lines must stay exactly as they are. `cull.py` refuses to

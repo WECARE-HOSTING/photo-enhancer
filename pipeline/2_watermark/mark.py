@@ -292,7 +292,7 @@ def run(edit: Path, out_dir: "Path | None" = None, emit=print,
                 subsampling=JPEG_SUBSAMPLING, optimize=True)
 
     if write:
-        emit(f"marcado     {paths.rel(dest)}  {art.name} {best:.2f}:1"
+        emit(f"marked      {paths.rel(dest)}  {art.name} {best:.2f}:1"
              f"{' +glow' if use_glow else ''}  {lw}x{lh} @ {m}")
 
     return {
@@ -326,11 +326,11 @@ def main() -> None:
     except Exception as e:                  # noqa: BLE001 — a clean message beats a traceback
         sys.exit(f"error: {type(e).__name__}: {e}")
 
-    print(f"fundo       L {f['L']:.3f} · desvio {f['std']:.3f}")
-    print(f"contraste   preto {f['c_dark']:.2f}:1 · branco {f['c_light']:.2f}:1"
+    print(f"background  L {f['L']:.3f} · spread {f['std']:.3f}")
+    print(f"contrast    black {f['c_dark']:.2f}:1 · white {f['c_light']:.2f}:1"
           f"  -> {f['ink']} ({f['why']})")
     if f["glow"]:
-        print(f"glow        ligado — {f['reason'] or 'forçado'}")
+        print(f"glow        on — {f['reason'] or 'forced'}")
 
 
 if __name__ == "__main__":

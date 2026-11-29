@@ -658,8 +658,8 @@ dialog#srvask::backdrop { background:#0009; backdrop-filter:blur(3px) }
 #
 # The first line of `srvProbe()` is still the entire `file://` fallback — no
 # fetch, no console error, no buttons — but it used to return in *silence*,
-# leaving `#srvbar` empty with nothing to say why, and the barra showing only
-# 'Copiar marcações' in a flow that no longer needs copying at all.
+# leaving `#srvbar` empty with nothing to say why, and the bar showing only the
+# copy button in a flow that no longer needs copying at all.
 #
 # These two are deliberately one pair: `serve_note()` is the band that names
 # `LAUNCHER`, `write_launcher()` is what puts that file there. Both are handed the
@@ -677,18 +677,18 @@ def serve_note(command: str) -> str:
     The sentence naming the launcher is left out where `write_launcher()` writes
     none, so the band never points at a file that is not there.
     """
-    how = (f'<span class="how">De um clique: <b>{esc(LAUNCHER)}</b>, nesta mesma '
-           'pasta — duplo clique no Finder e esta página reabre servida, com os '
-           'botões.</span>') if sys.platform == "darwin" else ""
+    how = (f'<span class="how">In one click: <b>{esc(LAUNCHER)}</b>, in this same '
+           'folder — double-click it in Finder and this page reopens served, with '
+           'its buttons.</span>') if sys.platform == "darwin" else ""
     return (
         '<div id="srvoff" hidden>'
-        '<b>Esta página foi aberta do disco.</b> Por isso os botões de um clique '
-        '(«Refazer as marcadas», «Aprovar…») não estão aqui: eles falam com o '
-        'servidor que o comando abaixo levanta. Os botões de copiar continuam '
-        'funcionando como sempre — copie, cole no arquivo ao lado, rode o comando.'
+        '<b>This page was opened from the disk.</b> That is why the one-click '
+        'buttons («Redo marked», «Approve…») are not here: they talk to the '
+        'server the command below starts. The copy buttons keep working as '
+        'always — copy, paste into the file beside this one, run the command.'
         + how +
         f'<code id="srvcmd">{esc(command)}</code>'
-        '<button type="button" onclick="srvCopyCmd()">Copiar o comando</button>'
+        '<button type="button" onclick="srvCopyCmd()">Copy the command</button>'
         '<span id="srvcmdhint"></span></div>')
 
 # The page supplies GATE_TEXT: {filename it writes -> function returning its
@@ -996,23 +996,23 @@ def launcher_body(command: str) -> str:
         go_home = (f"cd {shlex.quote(str(paths.CODE_ROOT))} || exit 1\n"
                    f"export PE_ROOT={shlex.quote(str(paths.DATA_ROOT))}")
     return f"""#!/bin/zsh
-# {LAUNCHER} — escrito ao lado da página de revisão, toda vez que ela é escrita.
-# Duplo clique no Finder: abre um Terminal na raiz do projeto, redesenha esta
-# página com o que já está no disco, serve por http e abre o navegador — que é o
-# que faz os botões de um clique dela funcionarem. Ctrl-C ali encerra.
+# {LAUNCHER} — written beside the review page, every time the page is written.
+# Double-click it in Finder: it opens a Terminal at the project root, redraws this
+# page from what is already on disk, serves it over http and opens the browser —
+# which is what makes the page's one-click buttons work. Ctrl-C there ends it.
 #
-# Gerado. Qualquer edição aqui se perde na próxima vez.
+# Generated. Any edit here is lost the next time.
 {go_home}
 if [ ! -x "{paths.PE}" ]; then
   cat >&2 <<'OPEN-END'
-error: este atalho não achou o comando ./pe do projeto a partir da pasta acima.
-       Ele só vale de dentro do projeto. Se você copiou este arquivo para outro
-       lugar, ou arrastou a pasta para fora, rode na raiz do projeto:
+error: this shortcut did not find the project's ./pe from the folder above.
+       It only works from inside the project. If you copied this file somewhere
+       else, or dragged the folder out, run this at the project root:
 
          {command}
 
 OPEN-END
-  printf 'Enter para fechar '
+  printf 'Enter to close '
   read -r _
   exit 1
 fi

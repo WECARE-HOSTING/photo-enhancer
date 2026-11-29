@@ -24,7 +24,7 @@ to decide anything.
 
     tick a photo             ->  it is marked again (free, no API)
     auto / dark / light      ->  forces the ink on that photo
-    Copiar marcações         ->  paste into gate.txt, then ./pe mark <job> --rework
+    the copy button          ->  paste into gate.txt, then ./pe mark <job> --rework
 """
 
 from __future__ import annotations

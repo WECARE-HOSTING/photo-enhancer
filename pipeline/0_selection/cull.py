@@ -115,7 +115,7 @@ SHADOW_CLIP_WARN = 12.0
 # --- room labels -------------------------------------------------------------
 # The cheapest, most accurate room classifier is the photographer's own
 # filename. One delivery measured here named 277 of 307 files
-# `NN_Ambiente_N.JPG` — free, exact, and better than any model.
+# `NN_Room_N.JPG` — free, exact, and better than any model.
 #
 # Patterns are tried in order against the file stem. **Add your photographers'
 # schemes here**; anything unmatched falls back to the containing folder, and
@@ -170,7 +170,7 @@ class Rules:
     def priority_for(self, category: str) -> int:
         """Expansion priority for a category name.
 
-        The way in, now that the room's category comes from the canonical ambiente
+        The way in, now that the room's category comes from the canonical room code
         in `ROOMS.md` rather than from matching this file's keywords against
         free text. Which rooms get the spare slots is still decided here — this
         file stays the one tuning surface for the quota.
@@ -412,7 +412,7 @@ class Scene:
 
     # The ranking pass's objection to the room it was told this photograph is of.
     # The one signal in the run that crosses the two model passes, and the reason
-    # it exists: a wrong ambiente used to arrive with a caption agreeing with it.
+    # it exists: a wrong room code used to arrive with a caption agreeing with it.
     not_this_room: str = ""
 
     @property
@@ -922,11 +922,11 @@ def by_hand(s: "Scene", prior: "dict | None") -> bool:
 
 def labels_distinguish(scenes: "list[Scene]",
                        prior: "dict | None" = None) -> "set[tuple]":
-    """Which `(area, ambiente)` pairs the photographer's own labels divide into rooms.
+    """Which `(area, room code)` pairs the photographer's own labels divide into rooms.
 
     Two bedrooms filed into `2_Quarto_1/` and `3_Quarto_2/` are distinguished; a
     flat folder where every file says `casa lagoa`, or says nothing, is not. The
-    question is asked per ambiente because that is the scope a room number lives
+    question is asked per room code because that is the scope a room number lives
     in — a delivery can label its bedrooms carefully and dump its terrace shots.
 
     **An absent label is not a distinguishing one**, which is the whole reason this
@@ -1001,21 +1001,21 @@ def group_rooms(scenes: "list[Scene]", rules: Rules,
         below would otherwise land in a room of its own next to the photographs
         that kept theirs, which is the failure this function exists to prevent,
         arriving through the door marked safety. A photograph with no row at all
-        joins the first room of its ambiente, and can be moved on the sheet.
+        joins the first room with its code, and can be moved on the sheet.
 
-        A room number only means something inside the ambiente it was handed out
-        in. Once a photograph leaves that ambiente the number is a leftover, and
+        A room number only means something inside the room code it was handed out
+        in. Once a photograph leaves that room code the number is a leftover, and
         carrying it across conjures a room that never existed — a `LIVING_02` of one
         photograph, whose name a client eventually reads. Two ways that happens,
         and they need different tests:
 
         - **You changed the `Room` by hand.** `row.edited` catches it, and
           nothing else does: by the time this runs the catalogue has already been
-          applied to the scene, so comparing the row's ambiente to the scene's
+          applied to the scene, so comparing the row's room code to the scene's
           compares a value with itself and is always true. That vacuous check was
           the first version of this function and it let `LIVING_02` through.
         - **The classifier moved it since the catalogue was written.** Then the
-          scene's ambiente is the model's fresh answer and the row's is stale, so
+          scene's room code is the model's fresh answer and the row's is stale, so
           comparing them does work — this is the case it was written for.
 
         Changing only the `Index` leaves `Room` and `Seen` agreeing, so
@@ -1045,7 +1045,7 @@ def group_rooms(scenes: "list[Scene]", rules: Rules,
     # photographs carry more than one. Without it the rooms fell back to the order
     # of their codes — BATHROOM, KITCHEN, LAUNDRY — on the sheet, in
     # `picks.txt` and so in the gallery, whenever each kind of room had one label,
-    # which is most deliveries. One number per ambiente, so it orders rooms and
+    # which is most deliveries. One number per room code, so it orders rooms and
     # never splits one.
     walk: "dict[tuple, int]" = {}
     for s in scenes:
@@ -1072,7 +1072,7 @@ def group_rooms(scenes: "list[Scene]", rules: Rules,
                  index_hint(s))].append(s)
 
     # A photograph a person filed by hand joins the room its number names — the
-    # Nth room of its ambiente, counted the way `number_rooms` will count them —
+    # Nth room with its code, counted the way `number_rooms` will count them —
     # whatever its label or its folder says. Only a number past the rooms the
     # delivery makes on its own opens a new one, after all of those in its area
     # (no walkthrough number comes near 10**6), and equal numbers open it
@@ -1095,10 +1095,10 @@ def group_rooms(scenes: "list[Scene]", rules: Rules,
         clusters = [ranked[cid] for cid in
                     sorted(ranked, key=lambda c: min(
                         (s.lead.path.name for s in ranked[c])))]
-        # The canonical ambiente decides the category once there is one, so
+        # The canonical room code decides the category once there is one, so
         # `Sala Cobertura` is filed as `LIVING`/social by the vocabulary rather than
         # re-derived from free text here. Before the first pass has run there is
-        # no ambiente yet, and RULES.md's own keyword matching stands in.
+        # no room code yet, and RULES.md's own keyword matching stands in.
         if code and vocab:
             category = vocab.category(code)
             priority = rules.priority_for(category)
@@ -1118,18 +1118,18 @@ def group_rooms(scenes: "list[Scene]", rules: Rules,
         return out
 
     # Numbered on the walkthrough order above — the first bedroom the photographer
-    # entered is BEDROOM_01 — and only then reordered so every room of one ambiente
+    # entered is BEDROOM_01 — and only then reordered so every room with one code
     # sits together under one heading.
     rooms.number_rooms(out)
 
-    # Gathering the ambientes does cost something: the strategy document wants each
+    # Gathering each code's rooms does cost something: the strategy document wants each
     # bedroom followed immediately by its own ensuite, and this separates them. It
     # is the right trade anyway, because the walkthrough order stopped being the
     # delivery order the moment the filename became `BATHROOM_02_0001.jpg` — those
     # sort together on disk whatever this sheet does. A sheet ordered one way and a
     # folder ordered another is the version of this that helps nobody.
     #
-    # Order *between* ambientes is still the walkthrough: an ambiente sits where the
+    # Order *between* room codes is still the walkthrough: a room code sits where the
     # photographer first walked into one.
     first_seen: "dict[str, int]" = {}
     for i, g in enumerate(out):
@@ -1232,7 +1232,7 @@ def write_contact_sheet(job: Path, groups: "list[RoomGroup]", prof: Profile,
     total_scenes = sum(g.scenes for g in groups)
     total_angles = sum(g.angles for g in groups)
 
-    # Grouped by ambiente, then by the physical room inside it. The two levels are
+    # Grouped by room code, then by the physical room inside it. The two levels are
     # different questions and collapsing them loses one: `BEDROOM_01` and
     # `BEDROOM_02` each need their own quota counter, but you want to see all the
     # bedrooms together while deciding how many bedroom photographs the gallery
@@ -1422,7 +1422,7 @@ h2 {{ font-size:1rem; margin:2rem 0 .6rem; padding-bottom:.3rem;
   align-items:baseline; position:sticky; top:2.05rem; background:var(--bg); z-index:2 }}
 h2 small {{ color:var(--dim); font-weight:400 }}
 /* Two tiers of sticky header, offset so they stack instead of overlapping: the
-   ambiente stays put while you scroll through its rooms, and the room heading —
+   room code stays put while you scroll through its rooms, and the room heading —
    which carries that room's own quota counter — rides just below it. */
 h1.amb {{ font-size:.78rem; letter-spacing:.09em; text-transform:uppercase;
   margin:2.4rem 0 0; padding:.42rem 0 .3rem; display:flex; gap:.6rem;
@@ -1501,7 +1501,7 @@ button.amb {{ background:var(--warnbg); border-color:var(--warnfg); color:var(--
 {files} file(s) → {scenes} scene(s) → <b>{angles} distinct angle(s)</b> across
 {rooms} room(s) · read in {elapsed} · rules <code>#{rules_id}</code> · {stamp}<br>
 Quota: <b>{quota} slots</b> for a target of {lo}–{hi} — {accounting}. Each room's
-counter turns red past its share. Grouped by ambiente, and within it by room, in
+counter turns red past its share. Grouped by room code, and within it by room, in
 the order the photographer numbered them — the order they walked the property.
 Each room's heading is the name its photographs are delivered under:
 <code>BEDROOM_02</code> becomes <code>BEDROOM_02_0001.jpg</code>. A green
@@ -1593,9 +1593,9 @@ function picksText() {{
     const note = t ? t.value.replace(/\\s+/g, ' ').trim() : '';
     return note ? b.dataset.pick + '   # ' + note : b.dataset.pick;
   }});
-  return '# picks.txt — uma cena por linha, na ordem da galeria.\\n'
-    + '# Um "+" junta os quadros de um bracket numa foto só.\\n'
-    + '# Depois de um "#" é comentário, e vai para o registro do trabalho.\\n'
+  return '# picks.txt — one scene per line, in gallery order.\\n'
+    + '# A "+" joins the frames of a bracket into one photo.\\n'
+    + '# After a "#" is a comment, and it goes into the job record.\\n'
     + lines.join('\\n') + '\\n';
 }}
 
@@ -1651,7 +1651,7 @@ function roomsInPlay() {{
 }}
 
 function nextFree(amb) {{
-  // The lowest index this ambiente does not already use. Counting from the rooms
+  // The lowest index this room code does not already use. Counting from the rooms
   // in play rather than from a counter means two photographs sent to
   // `+ novo BEDROOM` land in BEDROOM_02 and BEDROOM_03 — different rooms, which is
   // what asking for a new one twice means. To put both in the same second
@@ -1820,7 +1820,7 @@ def main() -> None:
     ap.add_argument("--serve", action=argparse.BooleanOptionalAction, default=True,
                     help="hand the contact sheet to a local server so its buttons "
                          "work, and wait there until Ctrl-C (default: yes). "
-                         "--no-serve is what the 'Salvar e re-cortar' button "
+                         "--no-serve is what the 'Save and re-cut' button "
                          "passes, so a child never opens a second one")
     args = ap.parse_args()
 
@@ -1979,14 +1979,14 @@ def main() -> None:
     # the per-photograph pass that would have split the delivery never fires.
     # Measured on `WC-00660`, whose folder starts `WC-`: all 48 photographs of a
     # whole house arrived as one BATHROOM, corrected to one UNIDENTIFIED.
-    # The label stays on the scene for the sheet's headings; only the ambiente it
+    # The label stays on the scene for the sheet's headings; only the room code it
     # would have claimed is withheld.
     named = 0 if prof.needs_room_recognition else name_rooms(scenes, vocab)
 
     # Read here rather than inside `classify_rooms`, which is where it used to
     # live. `--no-classify` skips that function whole, so the catalogue went
     # unread with it — and on a type-C delivery, where the filenames name nothing
-    # either, the run then had no source of an ambiente at all and produced a
+    # either, the run then had no source of a room code at all and produced a
     # sheet with every room blank. Which meant there was no cheap way to re-run
     # after correcting the catalogue: the correction could only be applied by the
     # pass you were trying to avoid paying for.
@@ -1998,7 +1998,7 @@ def main() -> None:
     provisional = group_rooms(scenes, rules)        # batches for the classifier
     if args.no_classify:
         kept = apply_catalog(scenes, prior, only_edited=False)
-        print("\nambientes   not verified (--no-classify) — "
+        print("\nroom codes  not verified (--no-classify) — "
               + (f"{kept} name(s) kept from {rooms.CATALOG_NAME}, unchecked "
                  "against\n            the pictures"
                  if kept else
@@ -2097,12 +2097,12 @@ def main() -> None:
     restored = apply_picks(scenes, job)
     picks_note = ""
     if restored:
-        print(f"\npicks       {restored} marcação(ões) restaurada(s) de "
-              f"{gate.PICKS} — o arquivo manda")
-        picks_note = (f"As <b>{restored} marcação(ões)</b> vêm do "
-                      f"<code>{gate.PICKS}</code> que já estava aqui, não de uma "
-                      "nova conta — o arquivo é a resposta. Mude o que quiser e "
-                      "copie de novo.")
+        print(f"\npicks       {restored} tick(s) restored from "
+              f"{gate.PICKS} — the file decides")
+        picks_note = (f"The <b>{restored} tick(s)</b> come from the "
+                      f"<code>{gate.PICKS}</code> that was already here, not from a "
+                      "new count — the file is the answer. Change whatever you like "
+                      "and copy again.")
 
     note = ""
     # First branch, because the other three would all be false: nothing here was
@@ -2154,11 +2154,11 @@ def main() -> None:
           f"(biggest cluster {max(sizes.values()) if sizes else 0} scenes, "
           f"{sum(1 for v in sizes.values() if v == 1)} singletons)")
     print(f"rooms       {labelled}/{len(scenes)} scene(s) labelled from the filename, "
-          f"{named} mapped to an ambiente")
+          f"{named} mapped to a room code")
     by_code = defaultdict(int)
     for g in groups:
         by_code[g.code] += 1
-    print(f"ambientes   {len(by_code)} ambiente(s) over {len(groups)} room(s): "
+    print(f"room codes  {len(by_code)} code(s) over {len(groups)} room(s): "
           + ", ".join(f"{a}×{n}" if n > 1 else a
                       for a, n in sorted(by_code.items()))[:300])
     unknown = [g.name for g in groups if g.code == rooms.UNKNOWN]
@@ -2211,23 +2211,23 @@ def gate_actions(job: Path) -> "dict[str, serve.Action]":
     """
     n = str(jobs.number(job.parent))
     return {a.name: a for a in (
-        serve.Action("save_picks", "Salvar picks.txt", writes="picks.txt",
-                     note="grava as escolhas e para aí"),
-        serve.Action("save_ambientes", f"Salvar {rooms.CATALOG_NAME}",
+        serve.Action("save_picks", "Save picks.txt", writes="picks.txt",
+                     note="writes the picks and stops there"),
+        serve.Action("save_rooms", f"Save {rooms.CATALOG_NAME}",
                      writes=rooms.CATALOG_NAME,
-                     note="grava as correções de cômodo e para aí"),
+                     note="writes the room corrections and stops there"),
         # `--free` is what keeps this button free: `cull.py --no-classify`.
         # Without it cull.py asks the pictures about every photograph, one paid
         # call each.
-        serve.Action("recull", "Salvar e re-cortar", writes=rooms.CATALOG_NAME,
+        serve.Action("recull", "Save and re-cut", writes=rooms.CATALOG_NAME,
                      verb="select", args=(n, "--free", "--no-serve"),
-                     note="re-agrupa e re-corta a cota com os cômodos que você "
-                          "corrigiu — de graça, não pergunta nada ao modelo"),
-        serve.Action("develop", "Revelar o trabalho", writes="picks.txt",
+                     note="regroups and re-cuts the quota with the rooms you "
+                          "corrected — free, it asks the model nothing"),
+        serve.Action("develop", "Develop the job", writes="picks.txt",
                      verb="develop", args=(n,),
                      tone="go", outcome="ends_session",
-                     note=f"cria {paths.STAGE_FOLDERS['edit']}/ neste trabalho com "
-                          "as fotos escolhidas"),
+                     note=f"creates {paths.STAGE_FOLDERS['edit']}/ in this job with "
+                          "the picked photos"),
     )}
 
 
@@ -2244,7 +2244,7 @@ def name_rooms(scenes: "list[Scene]", vocab: "rooms.Vocabulary") -> int:
 
     Runs before anything is uploaded and gets most of the delivery right on its
     own — one measured shoot labelled 277 of its 307 files, and every label mapped
-    to the correct ambiente. Returns how many scenes it could name.
+    to the correct room code. Returns how many scenes it could name.
     """
     named = 0
     for s in scenes:
@@ -2263,7 +2263,7 @@ def apply_catalog(scenes: "list[Scene]", prior: dict, only_edited: bool) -> int:
     the flag is here rather than two functions:
 
     - **`--no-classify`** takes every row (`only_edited=False`). The catalogue is
-      then the *only* source of an ambiente — the classifier that would otherwise
+      then the *only* source of a room code — the classifier that would otherwise
       supply one is not running — so honouring just the hand-edited rows would
       hand back a delivery with no room names at all. That was the behaviour
       before this function existed, and it made the free re-run useless on any
@@ -2342,7 +2342,7 @@ def classify_rooms(job: Path, groups: "list[RoomGroup]",
     Everything else is re-verified on every run, including rooms a previous run
     already checked. That is deliberate and it is the difference between a cache and
     a decision: the catalogue cannot tell "the last run wrote this" from "a person
-    wrote this" by looking at the ambiente alone, so the run recomputes, compares,
+    wrote this" by looking at the room code alone, so the run recomputes, compares,
     and only then concludes that a value which no longer matches must have come from
     you. Skipping the recompute would freeze the first answer forever and quietly
     stop checking, which is the one thing this pass exists to do.
@@ -2366,13 +2366,13 @@ def classify_rooms(job: Path, groups: "list[RoomGroup]",
         _apply_code(g, row.code, "manual", seen=row.seen)
 
     if not fal.ready():
-        print("\nambientes   not verified — FAL_KEY is not set (see _config/.env), so "
+        print("\nroom codes  not verified — FAL_KEY is not set (see _config/.env), so "
               "the\n            room names are the filenames' word, unchecked")
         return False, ("The room names were <b>not verified against the pictures</b> — "
                        "<code>FAL_KEY</code> is not set, so they are whatever the "
                        "filenames said.")
     if not todo:
-        print(f"\nambientes   all {len(settled)} room(s) already settled in "
+        print(f"\nroom codes  all {len(settled)} room(s) already settled in "
               f"{rooms.CATALOG_NAME} — nothing to verify")
         return True, ""
 
@@ -2381,7 +2381,7 @@ def classify_rooms(job: Path, groups: "list[RoomGroup]",
     # that matters to the person waiting — and to the bill — is photographs.
     unlabelled = [g for g in todo if not g.code_source]
     shots = sum(len([c[0] for c in g.clusters]) for g in unlabelled)
-    print(f"\nambientes   verifying {len(todo)} room(s) · {model} · "
+    print(f"\nroom codes  verifying {len(todo)} room(s) · {model} · "
           f"{workers} at a time"
           + (f" · {len(settled)} already settled by hand" if settled else ""))
     if shots:
@@ -2391,7 +2391,7 @@ def classify_rooms(job: Path, groups: "list[RoomGroup]",
 
     url_cache: dict = {}
     t0 = time.time()
-    # Keyed by identity and not by `g.name`, which is a property over `g.ambiente`
+    # Keyed by identity and not by `g.name`, which is a property over `g.code`
     # and therefore changes the moment the answer is applied below. Keying on it
     # made every corrected room look unverified afterwards.
     results: "dict[int, object]" = {}
@@ -2432,7 +2432,7 @@ def classify_rooms(job: Path, groups: "list[RoomGroup]",
         # nobody checked. The catalogue's legend leans on the difference.
         #
         # Skipped entirely in per-image mode. There is no group answer there to
-        # apply: `c.ambiente` is a tally for the terminal line, and writing it over
+        # apply: `c.code` is a tally for the terminal line, and writing it over
         # the scenes is precisely the substitution that filed photographs of a bed
         # under KITCHEN. Every photograph below gets its own answer or an honest
         # unknown, and nothing falls back to the room.
@@ -2501,7 +2501,7 @@ def classify_rooms(job: Path, groups: "list[RoomGroup]",
               if not (results.get(id(g)) and results[id(g)].ok)]
     labelled = [g for g in todo if results.get(id(g))
                 and not results[id(g)].per_image]
-    print(f"ambientes   {corrected} of {len(labelled)} label(s) corrected · "
+    print(f"room codes  {corrected} of {len(labelled)} label(s) corrected · "
           f"{moved} photo(s) named individually"
           + (f" · {unnamed} left {rooms.UNKNOWN}" if unnamed else "")
           + (f" · {split} extra room(s) found in unsorted folders" if split else "")
@@ -2530,7 +2530,7 @@ def split_codes(scenes: "list[Scene]", vocab: "rooms.Vocabulary",
     """Work out which photographs of one kind of room are the *same* room.
 
     Sets `index_hint` on the scenes; `group_rooms` is what turns that into
-    `BEDROOM_02`. Returns a note for the sheet, and is never fatal — an ambiente
+    `BEDROOM_02`. Returns a note for the sheet, and is never fatal — a room code
     this cannot split stays as one room, which is where it was already.
 
     **This is the only pass in the stage that can answer the question at all.**
@@ -2541,7 +2541,7 @@ def split_codes(scenes: "list[Scene]", vocab: "rooms.Vocabulary",
     it either, and not marginally: two views of one room from opposite corners hash
     further apart than two different rooms furnished from the same shop.
 
-    Only ambientes with something to decide are sent — two or more photographs, and
+    Only room codes with something to decide are sent — two or more photographs, and
     at least one of them not already settled in `rooms.md`. A delivery you have
     already split costs nothing to re-run, which is the same bargain
     `classify_rooms` strikes with `settled` above.
@@ -2551,7 +2551,7 @@ def split_codes(scenes: "list[Scene]", vocab: "rooms.Vocabulary",
     if not fal.ready():
         return ""
 
-    # Grouped by area as well as ambiente: two wings of a property can each hold a
+    # Grouped by area as well as room code: two wings of a property can each hold a
     # `Piscina`, and those are two pools whatever a model makes of the pictures.
     by_code: "dict[tuple, list[Scene]]" = defaultdict(list)
     for s in scenes:
@@ -2567,7 +2567,7 @@ def split_codes(scenes: "list[Scene]", vocab: "rooms.Vocabulary",
 
     # Nothing to ask where the photographer's own labels already separate the
     # rooms, and no right to overrule them: someone who filed into `2_Quarto_1/`
-    # and `3_Quarto_2/` walked the property and knows. Only an ambiente whose
+    # and `3_Quarto_2/` walked the property and knows. Only a room code whose
     # labels say nothing is the model's to divide — which is exactly the delivery
     # where nothing else can. Same test `group_rooms` uses to decide whether the
     # label belongs in its key, so the two cannot disagree about who is deciding.
@@ -2584,7 +2584,7 @@ def split_codes(scenes: "list[Scene]", vocab: "rooms.Vocabulary",
         return ""
 
     model = model or vision_mod.CLASSIFY_MODEL
-    print(f"\ncômodos     {len(todo)} ambiente(s) with more than one photo · {model}")
+    print(f"\nsplit pass  {len(todo)} room code(s) with more than one photo · {model}")
 
     url_cache: dict = {}
     t0 = time.time()
@@ -2632,7 +2632,7 @@ def split_codes(scenes: "list[Scene]", vocab: "rooms.Vocabulary",
 
 def _apply_code(g: RoomGroup, slug: str, source: str, note: str = "",
                 seen: "str | None" = None) -> None:
-    """Write one room's decided ambiente onto every scene in it.
+    """Write one room's decided room code onto every scene in it.
 
     `seen` defaults to the answer itself, which is the case for every source but
     `manual`: the check saw what it decided. Only an honoured correction passes a
@@ -2757,7 +2757,7 @@ def write_catalog(job: Path, groups: "list[RoomGroup]",
     dest = rooms.write_catalog(job, rows, vocab.fingerprint, verified,
                                datetime.now().strftime("%Y-%m-%d %H:%M"),
                                jobs.delivery_name(job.parent))
-    print(f"ambientes   {rel(dest)}")
+    print(f"catalogue   {rel(dest)}")
     return dest
 
 

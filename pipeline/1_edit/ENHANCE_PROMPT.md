@@ -37,7 +37,7 @@ People, hands and vehicles: every person, hand, arm and sleeve already in the so
 ## This file governs phase 1 only
 
 Every photo of a job, same text, no exceptions. **Phase 3 does not read it.**
-When you send a photo back at the gate with a comment, `2 - retoque/` runs it
+When you send a photo back at the gate with a comment, `retouch.py` runs it
 again with your sentence alone — the whole point of that phase is to override
 rules written here, one photo at a time. So a rule added here is a rule for
 every future photo, and a gate comment is a rule for exactly one.
