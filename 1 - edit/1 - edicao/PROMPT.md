@@ -6,6 +6,8 @@ Planting already present renders green and healthy, same layout.
 
 Surfaces' Reflections: identify reflections on any opaque surface and remote it, keeping the original surfaces shiny. Window and door glass is the exception: the glass keeps every reflection the source already shows on it, unchanged.
 
+On-image captions: any text, label or sticker overlaid on the photograph by the phone or messaging app itself — a room-name caption, an emoji sticker, an app-added banner — sits on top of the scene, not inside it, and never appears on anything physically in the room. Remove it entirely and restore the surface or scene originally behind it, edge to edge, matching the surrounding material, colour and lighting exactly.
+
 Reframe for composition from the same vantage, keeping everything the source shows. Widened margins continue the surfaces already meeting that edge, in the same material.
 
 Lighting Scheme : explore only existing lighting hardware to use it.
