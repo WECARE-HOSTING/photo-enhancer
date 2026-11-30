@@ -38,10 +38,12 @@ configuration is asked for here.
         job.md  gate.md
         0_selection/  1_edit/  2_watermark/  3_delivery/
 
-A job is born at intake and never moves. **Its stage is the highest-numbered
-stage folder inside it** — nothing else records status — so these folder names
-are load-bearing, and only `jobs.enter()` may create one: a stray
-`mkdir(parents=True)` on an output path would fake an advance.
+A job is born at intake and never moves, with all four stage folders in it.
+**Its stage is the highest-numbered stage folder it has reached** — one without
+the hidden `.not_reached` marker (`jobs.reached()`) — and nothing else records
+status, so these folder names are load-bearing, and only `jobs.enter()` may
+reach one: a stray `mkdir(parents=True)` on an output path, or a deleted marker,
+would fake an advance.
 
 `PE_ROOT` is read once, when this module is imported. `PE_FAKE` is asked about
 every time — see `fake()`.

@@ -11,10 +11,12 @@
 moment a delivery has arrived, so the photographer's files live inside the job
 from the first minute, and every stage after that reads the previous stage's
 folder and writes its own. **The stage is the highest-numbered stage folder that
-exists inside the job** — `stage_of()` — and nothing else records it: no status
-file, no column to keep in step. That is why `enter()` is the only thing that may
-create a stage folder, and why a stage script calls `require_stage()` before it
-touches anything.
+is reached** — `stage_of()` — and nothing else records it: no status file, no
+column to keep in step. Every stage folder exists from the job's birth, so a
+person sees the whole job's shape at once; one not reached yet holds only the
+hidden `.not_reached` marker (`scaffold()`). That is why `enter()` is the only
+thing that may reach a stage, and why a stage script calls `require_stage()`
+before it touches anything.
 
 `job.md` at the root is the job's card and its whole history: the header
 `create()` writes, then one block per thing that happened, appended by `log()`
@@ -78,6 +80,14 @@ LAST_V1_JOB = 28
 # The suffix of a stage folder being built. `stage_of()` never sees one — it is
 # not a stage folder's name — so a half-built stage cannot look finished.
 PARTIAL = ".partial"
+# Inside a stage folder made ahead of time, so a person sees every stage of the
+# job from the start: the stage is not reached while this file is in it. Hidden,
+# so Finder shows the folder empty. Only `scaffold()` writes it, only `enter()`
+# removes it.
+NOT_REACHED = ".not_reached"
+# What may sit in a stage folder that is not reached yet: the marker, and what
+# Finder drops into a folder somebody opened.
+PLACEHOLDER_FILES = (NOT_REACHED, ".DS_Store")
 
 # What marks a file as a result rather than a source.
 #   `_edit`     the fal.ai output, the edit stage
@@ -227,11 +237,13 @@ def create(display_name: str, source_desc: str, built_source: Path,
         build.mkdir()
         Path(built_source).rename(build / "source")
         enter(job, "selection", build=build)
+        scaffold(job)
     except BaseException:
         for src in (build / "source", paths.stage_dir(job, "selection") / "source"):
             if src.exists() and not Path(built_source).exists():
                 src.rename(built_source)
-        for d in (build, paths.stage_dir(job, "selection")):
+        for d in (build, *(paths.stage_dir(job, s) for s in paths.STAGES)):
+            (d / NOT_REACHED).unlink(missing_ok=True)
             try:
                 d.rmdir()
             except OSError:
@@ -247,16 +259,50 @@ def create(display_name: str, source_desc: str, built_source: Path,
 
 # ------------------------------------------------------------------ the stage
 
+def reached(job: Path, stage: str) -> bool:
+    """Whether the job has entered `stage`: its folder exists and holds no
+    `.not_reached` marker. Every test of "has the job got this far" asks this,
+    never `is_dir()` — the folder of a stage not reached exists too."""
+    d = paths.stage_dir(job, stage)
+    return d.is_dir() and not (d / NOT_REACHED).exists()
+
+
 def stage_of(job: Path) -> "str | None":
-    """The highest stage whose folder exists inside the job, or None.
+    """The highest stage the job has reached, or None.
 
     A `*.partial` folder is not a stage folder's name, so a stage still being
     built is invisible here until it is renamed into place.
     """
     for stage in reversed(paths.STAGES):
-        if paths.stage_dir(job, stage).is_dir():
+        if reached(job, stage):
             return stage
     return None
+
+
+def scaffold(job: Path) -> None:
+    """Make the folder of every stage the job has not reached, each holding only
+    the hidden marker, so the job shows all its stages from the start. Called at
+    birth, after every advance and after a restore; harmless to repeat."""
+    at = stage_of(job)
+    have = -1 if at is None else paths.STAGES.index(at)
+    for stage in paths.STAGES[have + 1:]:
+        d = paths.stage_dir(job, stage)
+        d.mkdir(exist_ok=True)
+        (d / NOT_REACHED).touch()
+
+
+def _clear_placeholder(dest: Path) -> None:
+    """Remove a not-reached stage folder so a built one can be renamed into its
+    place. Refuses, naming the files, when somebody put something in it."""
+    if not dest.is_dir():
+        return
+    extra = sorted(p.name for p in dest.iterdir() if p.name not in PLACEHOLDER_FILES)
+    if extra:
+        sys.exit(f"error: {paths.rel(dest)} is a stage not reached yet, but holds "
+                 f"{', '.join(extra[:5])} — move those out, then run the command again.")
+    for name in PLACEHOLDER_FILES:
+        (dest / name).unlink(missing_ok=True)
+    dest.rmdir()
 
 
 def enter(job: Path, stage: str, build: "Path | None" = None) -> Path:
@@ -274,10 +320,13 @@ def enter(job: Path, stage: str, build: "Path | None" = None) -> Path:
                  f"{stage!r} — a job enters only the stage after the one it is at.")
     dest = paths.stage_dir(job, stage)
     if build is not None:
+        _clear_placeholder(dest)
         Path(build).rename(dest)
     else:
-        dest.mkdir()
+        dest.mkdir(exist_ok=True)
+        (dest / NOT_REACHED).unlink(missing_ok=True)
     log(job, f"Entered {stage}")
+    scaffold(job)
     write_index()
     return dest
 
@@ -397,7 +446,7 @@ def where(cell: str) -> str:
 
 def _photos(job: Path) -> int:
     edit = paths.stage_dir(job, "edit")
-    if edit.is_dir():
+    if reached(job, "edit"):
         return len(photos_in(edit))
     return _camera_files(job)
 
@@ -474,13 +523,13 @@ def status(job: Path) -> dict:
         counts["camera files"] = _camera_files(job)
     if (sel / gate.PICKS).exists():
         counts["picks"] = len(gate.picks(sel)[0])
-    photos = photos_in(edit) if edit.is_dir() else []
-    if edit.is_dir():
+    photos = photos_in(edit) if reached(job, "edit") else []
+    if reached(job, "edit"):
         counts["photos"] = len(photos)
         counts["edits"] = sum(1 for p in photos if is_done(edit, p, "_edit"))
     if at == "watermark":
         counts["marked"] = sum(1 for p in photos if is_done(wm, p, "_final"))
-    if dl.is_dir():
+    if reached(job, "delivery"):
         counts["finals"] = sum(1 for p in dl.iterdir()
                                if p.is_file() and "_final" in p.stem)
 

@@ -794,7 +794,14 @@ class Test:
             self.photos[name] = photographs(self.sb)
 
     def stage_folders(self) -> "list[str]":
-        return sorted(p.name for p in self.job.iterdir() if p.is_dir())
+        """The stage folders the job has reached; the others exist, holding only
+        the hidden marker (`jobs.scaffold()`)."""
+        return sorted(p.name for p in self.job.iterdir()
+                      if p.is_dir() and not (p / ".not_reached").exists())
+
+    def all_stage_folders(self) -> "list[str]":
+        return sorted(p.name for p in self.job.iterdir()
+                      if p.is_dir() and not p.name.endswith(".partial"))
 
 
 # -------------------------------------------------------------------- steps
@@ -821,6 +828,8 @@ def step_fetch(t: Test) -> None:
     check(not [x for x in inbox.iterdir() if not x.name.startswith(".")],
           "inbox/ still holds something after the adoption")
     check(t.stage_folders() == [S0], f"the new job holds {t.stage_folders()}")
+    check(t.all_stage_folders() == [S0, S1, S2, S3],
+          f"the new job does not show every stage folder: {t.all_stage_folders()}")
     src = t.sel / "source" / SHOOT
     got = sorted(x.relative_to(src).as_posix() for x in src.rglob("*") if x.is_file())
     check(got == sorted(f["rel"] for f in t.state["files"]),
@@ -1115,8 +1124,14 @@ def edit_size(name: str, src: str) -> "tuple[int, int]":
 
 
 def step_edit(t: Test) -> None:
-    p = t.pe("edit", N, "--no-serve")
+    # What the selection page's Confirm button runs: develop, then the edit,
+    # chained. `--force` because step 7 left the job at edit with no paid edit.
+    p = t.pe("develop", N, "--force", "--then-edit")
+    check(f"DONE develop {JOB}" in p.stdout and f"DONE edit {JOB}" in p.stdout,
+          "develop --then-edit did not develop and then edit")
     check(f"=== {JOB}: 9 ok · 0 failed" in p.stdout, "the edit run did not do 9")
+    check("opening in a Terminal window" not in p.stdout,
+          "the self-test opened a Terminal window (PE_FAKE must stop serve.hand_over)")
     for name, src in t.state["names"].items():
         stem = Path(name).stem
         edit, log = t.edit / f"{stem}_edit.jpg", t.edit / f"{stem}_log.md"
@@ -1437,7 +1452,9 @@ def step_restore(t: Test) -> None:
     check(t.stage_folders() == [S0, S1, S2], f"the restored job holds {t.stage_folders()}")
     want = {(f"{S2}/" + k[len(S3) + 1:] if k.startswith(f"{S3}/") else k): v
             for k, v in copy.items() if k != "job.md"}
-    got = {k: v for k, v in hashes(t.job).items() if k != "job.md"}
+    marker = f"{S3}/.not_reached"
+    check(marker in hashes(t.job), f"the restored job does not show {S3}/ as a stage not reached")
+    got = {k: v for k, v in hashes(t.job).items() if k not in ("job.md", marker)}
     check(by_nfc(got) == by_nfc(want), "the restored job is not the remote's copy, finals moved back")
     check({k: hashes(t.wm)[k] for k in t.state["finals"]} == t.state["finals"],
           "2_watermark/ does not hold the approved finals")
@@ -1588,7 +1605,7 @@ STEPS = (
      step_develop_fails, None),
     ("7 develop -> 1_edit/; refused at edit; --force rebuilds it byte for byte",
      step_develop, "develop"),
-    ("8 edit: every photo has _edit.jpg and _log.md", step_edit, "edit"),
+    ("8 develop --then-edit: every photo has _edit.jpg and _log.md", step_edit, "edit"),
     ("9 a missing _edit blocks approve, develop --force refuses over paid edits, a re-run does only it",
      step_missing_edit, None),
     ("10 edit --rework: silent, note-only and old-grammar marks refused, one retouch shelved",

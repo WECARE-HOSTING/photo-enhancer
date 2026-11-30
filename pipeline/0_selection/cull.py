@@ -1770,9 +1770,9 @@ def main() -> None:
 
     print(f"proxies     {rel(proxies)}")
     print(f"sheet       {rel(sheet)}   ({elapsed:.0f}s)")
-    print(f"\nOpen it:  open \"{sheet}\"")
-    print(f"Then tick, save {gate.PICKS} from the page, and run:\n"
-          f"  {paths.cmd('develop', jobs.number(root))}")
+    print(f"\nTick the picks on the page, then press Confirm picks and go to Edit.\n"
+          f"Without its server: save {gate.PICKS}, then run\n"
+          f"  {paths.cmd('develop', jobs.number(root), '--then-edit')}")
     serve_gate(job, args.serve, len(scenes))
 
 
@@ -1797,12 +1797,15 @@ def gate_actions(job: Path) -> "dict[str, serve.Action]":
                      note="Free. No model is called: the rooms are grouped again "
                           "with your corrections, the quota is cut again for them, "
                           "and this page is redrawn."),
-        serve.Action("develop", "Develop job", writes=gate.PICKS,
-                     verb="develop", args=(n,),
+        serve.Action("develop", "Confirm picks and go to Edit", writes=gate.PICKS,
+                     verb="develop", args=(n, "--then-edit"),
                      tone="go", outcome="ends_session",
+                     danger="Then fal.ai edits every picked photo, and bills each "
+                            "one it receives.",
                      note="Names every picked photo, builds "
-                          f"{paths.STAGE_FOLDERS['edit']}/ in this job with them "
-                          "and moves the job there."),
+                          f"{paths.STAGE_FOLDERS['edit']}/ in this job with them, "
+                          "moves the job there and edits them; the edit page "
+                          "opens when it is done."),
     )}
 
 
@@ -1814,13 +1817,16 @@ PAGE_ACTIONS = {
                    "done": "Rooms saved", "needs": "moves"},
     "recull": {"role": "recut", "doing": "Re-cutting", "done": "Re-cut",
                "needs": "moves"},
-    "develop": {"role": "forward", "doing": "Developing job", "done": "Job developed"},
+    "develop": {"role": "forward", "doing": "Developing and editing",
+                "done": "Sent to edit", "paid": True},
 }
 
 
 def serve_gate(job: Path, allowed: bool, scenes: int) -> None:
-    """Hand the contact sheet to a local server, and wait there until Ctrl-C."""
+    """Hand the contact sheet to a local server, and wait there until Ctrl-C —
+    or, with no terminal here, open it served in a Terminal window of its own."""
     if not serve.enabled(allowed):
+        serve.hand_over(job, allowed)
         return
     serve.run(root=job, page=gate.PAGE, actions=gate_actions(job),
               title=jobs.delivery_name(job.parent), counts={"scenes": scenes})
