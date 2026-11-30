@@ -1103,6 +1103,7 @@ def restore_job(token) -> int:
     except OSError as e:
         moved = [f"- moving the finals back to watermark stopped ({e}); "
                  f"{paths.cmd('check')} names what is left where"]
+    jobs.scaffold(job)
     jobs.log(job, "Restored", [f"- from `{verdict.report['src']}`",
                                f"- {verdict.report['files']} file(s), checked identical",
                                *moved])
@@ -1226,7 +1227,7 @@ def _job_problems(job: Path) -> "list[str]":
     if not src.is_dir() or not any(f.is_file() for f in src.rglob("*")):
         found.append(f"{SOURCE}/ is missing or empty — that is the camera originals")
     edit = paths.stage_dir(job, "edit")
-    if at == "selection" or not edit.is_dir():
+    if at == "selection" or not jobs.reached(job, "edit"):
         return found
     photos = jobs.photos_in(edit)
     if not photos:

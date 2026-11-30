@@ -55,8 +55,9 @@ VERBS = (
     ("select", "<job> [--free]", "cents", "anyone",
      "build the contact sheet, rooms checked and picks proposed by a model; "
      "--free re-cuts it without asking the model anything"),
-    ("develop", "<job> [--force]", "free", "HUMAN ONLY",
-     "turn the picks into the edit stage"),
+    ("develop", "<job> [--then-edit]", "free", "HUMAN ONLY",
+     "turn the picks into the edit stage; --then-edit then runs the PAID edit "
+     "on them, as the selection page's Confirm button does"),
     ("edit", "<job> [--rework|--redo]", "PAID", "anyone",
      "fal.ai edits every photo without an edit; --rework retouches the ones "
      "gate.txt marks, --redo draws every photo again"),
@@ -263,6 +264,9 @@ def do_develop(rest: "list[str]") -> int:
     ap.add_argument("job")
     ap.add_argument("--force", action="store_true",
                     help="build the edit stage again, while it holds no paid edit")
+    ap.add_argument("--then-edit", action="store_true",
+                    help="once developed, run the PAID edit on every photo "
+                         "(./pe edit), then open the edit page")
     a, extra = ap.parse_known_args(rest)
     job = jobs.resolve(a.job)
     # `--force` may also find the job at edit: develop.py itself refuses once
@@ -272,7 +276,15 @@ def do_develop(rest: "list[str]") -> int:
             return refused
     header("develop", job)
     args = [job.name] + (["--force"] if a.force else [])
-    return finish("develop", job, spawn(DEVELOP, args + extra))
+    code = finish("develop", job, spawn(DEVELOP, args + extra))
+    if code or not a.then_edit:
+        return code
+    # The same child `./pe edit <job>` runs, without `--no-serve`: from a
+    # terminal it serves the edit page there; chained from the selection page's
+    # server it opens that page in a Terminal window of its own (`serve.hand_over`).
+    print(flush=True)
+    header("edit", job)
+    return finish("edit", job, spawn(EDIT, ["--job", job.name]))
 
 
 def _batch(verb: str, stage: str, script: Path, flags: "tuple[str, ...]",

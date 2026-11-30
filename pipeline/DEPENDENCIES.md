@@ -14,7 +14,7 @@ grep -rn "<name>" pipeline CLAUDE.md OPERATOR.md _config/.env.example
 | If you change | Also change | Verify with |
 |---|---|---|
 | a stage folder name or `STAGES` in `pipeline/shared/paths.py` | nothing else may spell a stage folder: code uses `paths.STAGE_FOLDERS` and `paths.stage_dir()` | `./pe selftest` |
-| code that creates a stage folder | only `jobs.enter()` may: a job's stage is its highest stage folder, so a stray `mkdir(parents=True)` on an output path fakes an advance | `./pe selftest` |
+| code that creates a stage folder, or its `.not_reached` marker | only `jobs.scaffold()` makes a folder ahead of time (with the marker) and only `jobs.enter()` reaches one (removes it): a job's stage is its highest folder without the marker. "Has the job got this far" is `jobs.reached()`, never `is_dir()` | `./pe selftest` (steps 1, 16) |
 | the job folder name `Job_NNNN_<slug>` | `jobs.JOB_RE`, `jobs.slug()`, `deliver._OWN_NAME`, `deliver._JOB_NUMBER` | `./pe selftest`, `test_delivery.py` |
 | the depth `jobs/<job>/<stage>/` | `gate.launcher_body()`, which climbs four folders from `Open.command` to the project root | `./pe selftest`, then double-click an `Open.command` |
 | a command a script prints or a page button runs | build it with `paths.cmd()`; the page server runs `paths.argv()` from the same verb and arguments | `./pe selftest` |
@@ -71,6 +71,8 @@ grep -rn "<name>" pipeline CLAUDE.md OPERATOR.md _config/.env.example
 | If you change | Also change | Verify with |
 |---|---|---|
 | `serve.enabled()` | keep its tty check and the `PHOTO_ENHANCER_CHILD` guard (`serve.CHILD_ENV`); every `serve.Action` that re-runs its own stage passes `--no-serve` | `./pe selftest` |
+| `serve.hand_over()` (opens `Open.command` in Terminal when a stage cannot serve) | it never serves here and never waits; it stays off under `--no-serve` (a button re-running its own stage) and under `PE_FAKE` (the self-test must open no window); only `cull.serve_gate()` and the edit's `batch.serve_gate()` call it | `./pe selftest` (step 8) |
+| `./pe develop --then-edit` (the selection page's Confirm button) | it spawns the edit without `--no-serve`, so the edit page is handed over; the button's `danger` line says it is paid | `./pe selftest` (step 8) |
 | a page button (a `serve.Action` in `cull.py` or a `batch.py`) | its page wording beside it (the counted labels such as "Redo N photos" live in that stage's `review.py`, the selection page's in `cull.py`), and the docs that name it: `CLAUDE.md`, the stage's `CONTEXT.md`, `OPERATOR.md` | open the page served |
 | the files a page leaves beside it (`review.html`, `Open.command`, `gate.txt`) | `deliver.PRUNE_STAGE_FILES`, and the files both `batch.py` delete at approval | `test_delivery.py`, `./pe selftest` |
 

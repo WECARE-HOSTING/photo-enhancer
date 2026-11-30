@@ -31,6 +31,7 @@ Every job:
 | `./pe select <job>` | proxies, delivery type, every room checked against the picture, quota per room, picks proposed with a reason; writes the page | cents | anyone | `DONE select Job_NNNN` and `next: ./pe open <job>` |
 | `./pe select <job> --free` | the same with the rooms as `rooms.md` has them; asks no model | free | anyone | `DONE select Job_NNNN` |
 | `./pe develop <job>` | develops the picks (RAW developed, brackets fused, all at 2400 px) into `1_edit/` under their final names | free | HUMAN ONLY | `DONE develop Job_NNNN` and `next: ./pe edit <job>` |
+| `./pe develop <job> --then-edit` | the same, then the **paid** edit of every pick (`./pe edit <job>`); what the page's Confirm button runs | **PAID** | HUMAN ONLY | `DONE develop Job_NNNN`, then `DONE edit Job_NNNN` |
 | `./pe develop <job> --force` | builds `1_edit/` again while it holds no `_edit` | free | HUMAN ONLY | same |
 | `./_config/.venv/bin/python pipeline/0_selection/rooms.py "<label>"` | the room a photographer's label maps to; with no label it lists the vocabulary and validates `ROOMS.md` | free | anyone | `<label> -> <ROOM> <category> (matched "<word>")` |
 
@@ -57,14 +58,17 @@ The selection page, `0_selection/review.html`. The person:
 - checks the room under each photo — it becomes the delivered file name — and changes it (R), or gives a second room of
   the same kind its own number with `+ new <ROOM>`; **Save and re-cut** writes `rooms.md` and runs
   `./pe select <job> --free` (free); **Save picks** and **Save rooms** only write their file;
-- ends the stage with **Develop job**, which writes `picks.txt`, runs `./pe develop <job>` and closes the page (its
-  console has no Cancel, by design).
+- ends the stage with **Confirm picks and go to Edit**, which writes `picks.txt`, runs
+  `./pe develop <job> --then-edit` — develop, then the paid edit — and closes the page (its console has no Cancel, by
+  design); the edit page opens in a new Terminal window when the edit is done.
 
 A person's room outranks the model's: a `rooms.md` row whose `Source` is `manual` keeps its room and index — a photo
 moved to `BEDROOM_02` is delivered as `BEDROOM_02_…` — and is never sent to the model again. By hand (only when the
 user asks): change the row's `Room` and `Index`, write `manual` in its `Source` cell, then `./pe select <job> --free`.
 
-Opened from disk the page has no one-click buttons: **Copy picks** → paste over `0_selection/picks.txt`;
+`./pe select` opens the page served by itself: with no terminal (run by an agent) it opens `Open.command` in a
+Terminal window (`serve.hand_over()`). Opened from disk the page has no one-click buttons; the band names
+`Open.command`, and **Copy instead** holds the manual route: **Copy picks** → paste over `0_selection/picks.txt`;
 **Copy rooms.md (n)** → paste over `0_selection/rooms.md`, then `./pe select <job> --free`. A redraw keeps the ticks:
 `picks.txt` outranks the quota and the model. A page from an earlier round refuses to save and asks for a reload.
 
@@ -82,7 +86,7 @@ text after `#` is a note that `./pe develop` records in `gate.md`.
 | `error: rclone is not installed`, `gdown is not installed`, `needs 7z` | a download tool is missing | stop; tell the user |
 | `room codes  not verified — FAL_KEY is not set` or `vision      skipped` | no key | the page still works; tell the user the rooms are unchecked and nothing is pre-ticked |
 | `error: Job_NNNN is at <stage>, not selection` | the job has moved on | follow the `next:` line |
-| `error: no …picks.txt` or `lists no photos` | no picks saved | the person picks on the page and presses Develop job |
+| `error: no …picks.txt` or `lists no photos` | no picks saved | the person picks on the page and presses Confirm picks and go to Edit |
 | `!! <name>` and `Those names are not in source/` | a `picks.txt` line names no camera original | show the user the lines; change them only as they say; nothing was built |
 | `N pick(s) failed, so nothing was built` | a camera original could not be read | tell the user which; the job is still at selection |
 | `pick(s) have no room in …rooms.md` | `rooms.md` lacks those photos | `./pe select <job> --free`, then the person develops again |

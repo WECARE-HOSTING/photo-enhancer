@@ -580,9 +580,8 @@ function paintBand() {
   const lead = S.mode === 'gone'
     ? [h('b', { text: 'The server that opened this page is not answering. ' }),
       'The one-click buttons are off; the copy buttons do the same work. Copy, paste into the file beside this page, run the command. ']
-    : [h('b', { text: 'This page was opened from disk. ' }),
-      'The one-click buttons are not here: they talk to the local server. The copy buttons do the same work. ' +
-      'Copy, paste into the file beside this page, run the command. '];
+    : [h('b', { text: 'This page was opened from disk, so its buttons are off. ' }),
+      'They talk to the local server. ("Copy instead" still does the same work by hand.) '];
   b.append(h('p', { class: 'band-t' }, lead, launcher), h('div', { class: 'band-c' }, code, btn));
 }
 
@@ -935,10 +934,14 @@ function buildButtons() {
     return b;
   };
   BUTTONS = [];
-  if (served) {
+  /* Served or not, the clipboard buttons sit folded under "Copy instead": from
+     the disk the way forward is the band's launcher, which serves this page. */
+  {
     edits.forEach(d => { E.btns.append(mk(d)); BUTTONS.push(d); });
-    E.btns.append(h('span', { class: 'btns-sep' }));
-    acts.forEach(d => { E.btns.append(mk(d)); BUTTONS.push(d); });
+    if (served) {
+      E.btns.append(h('span', { class: 'btns-sep' }));
+      acts.forEach(d => { E.btns.append(mk(d)); BUTTONS.push(d); });
+    }
     const pop = h('div', { class: 'menu-pop', hidden: true });
     clip.forEach(d => { pop.append(mk(d)); BUTTONS.push(d); });
     const tog = h('button', { class: 'btn btn-quiet', type: 'button', 'aria-haspopup': 'true', 'aria-expanded': 'false',
@@ -946,13 +949,11 @@ function buildButtons() {
     E.btns.append(h('span', { class: 'btns-sep' }), h('div', { class: 'menu' }, tog, pop));
     document.addEventListener('click', e => { if (!pop.hidden && !e.target.closest('.menu')) { pop.hidden = true; tog.setAttribute('aria-expanded', 'false'); } });
     E.copyMenu = { pop, tog };
-  } else {
-    [clip[0]].concat(edits, clip.slice(1)).forEach(d => { E.btns.append(mk(d)); BUTTONS.push(d); });
   }
 
   const cmd = PAGE === 'selection' ? PE.commands.develop : PE.commands.rework;
   say(served ? 'Served by the local server. Every button says what it will write and run, and asks first.'
-    : h('span', null, 'Paste into ', h('code', { text: file }), ' beside this page, then run ', h('code', { text: cmd })), false);
+    : h('span', null, 'Buttons are off: double-click ', h('b', { text: PE.files.launcher || 'Open.command' }), ' beside this page. Or copy instead, paste into ', h('code', { text: file }), ' and run ', h('code', { text: cmd })), false);
 }
 
 /* The button counts the photos that are marked, as the counters do. Those with

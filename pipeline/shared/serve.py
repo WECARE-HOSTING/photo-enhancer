@@ -67,6 +67,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import gate  # noqa: E402  — the launcher's name
 import paths  # noqa: E402
 
 CHILD_ENV = "PHOTO_ENHANCER_CHILD"
@@ -585,15 +586,49 @@ def enabled(flag: bool = True) -> bool:
     if not flag:
         return False
     if os.environ.get(CHILD_ENV):
-        # Reachable only through a registry row that forgot `--no-serve`. Loud,
-        # because the failure it prevents is a parent blocked forever.
-        print("note        a server is already running; this process does not open "
-              f"another ({CHILD_ENV})")
+        # A child of a server. A registry row that re-runs its own stage passes
+        # `--no-serve` and never gets here; a chained next stage does, and
+        # `hand_over()` opens its page in a window of its own.
         return False
     if not sys.stdout.isatty():
         # No terminal means nobody can see the URL or press Ctrl-C — an agent, a
         # cron job, a pipe. Serving there is a hang, not a feature.
         return False
+    return True
+
+
+def hand_over(folder: Path, allowed: bool = True) -> bool:
+    """When this process may not serve, open the page served somewhere that can:
+    `Open.command` beside it, in a Terminal window of its own. Returns whether
+    it did.
+
+    This is what spares a person the page opened from the disk, with its
+    copy-and-paste buttons. A command run from an agent's shell, or chained from
+    a button (`./pe develop <job> --then-edit`), has no terminal to serve from;
+    `open` hands the launcher to Terminal, which has one, and returns at once —
+    so the caller never waits on a server, and the person can see it and end it
+    with Ctrl-C. `enabled()` keeps its checks: the server runs in that window,
+    never here.
+
+    Never when the caller passed `--no-serve` (`allowed` False): a button that
+    re-runs its own stage reloads the page already open. Never under `PE_FAKE`,
+    so the self-test opens no window, and only on macOS, where the launcher is.
+    """
+    if not allowed or os.environ.get("PE_FAKE") or sys.platform != "darwin":
+        return False
+    launcher = Path(folder) / gate.LAUNCHER
+    if not launcher.is_file():
+        return False
+    try:
+        subprocess.Popen(["open", str(launcher)], stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True)
+    except OSError as e:
+        print(f"note        could not open {paths.rel(launcher)}: {e} — "
+              "double-click it in Finder")
+        return False
+    print(f"page        opening in a Terminal window ({paths.rel(launcher)}); "
+          "its buttons work there")
     return True
 
 

@@ -38,9 +38,11 @@ On a server, keep the default address, set `PE_PORT=8765` and reach the page fro
 2. **Select** (cents). `./pe select 29` opens the selection page. Tick the photos for the listing (P); the model
    pre-ticks some, with its reason — a suggestion only. Check the room under each photo: it becomes the file name the
    client receives. Wrong room: change it (R) and press **Save and re-cut** (free). Two bedrooms merged into one: use
-   `+ new BEDROOM` on a photo of the second. When the picks are right: **Develop job**.
+   `+ new BEDROOM` on a photo of the second. When the picks are right: **Confirm picks and go to Edit** — it names
+   the picks, moves the job to the edit stage and starts the paid edit at once; the edit page opens when it is done.
 3. **Edit** (paid — the only step that costs real money; fal.ai bills every photo by quality and size, see your fal.ai
-   dashboard). `./pe edit 29` takes 1–2 minutes a photo, four at a time. On the edit page, flip A / B (original / edit)
+   dashboard). It started from the selection page's Confirm button (from Terminal: `./pe develop 29 --then-edit`, or
+   `./pe edit 29` for a job already at edit), and takes 1–2 minutes a photo, four at a time. On the edit page, flip A / B (original / edit)
    on every photo: side by side hides a 3° lean or an invented chair; the flip does not. For a bad photo press X and
    write what to change, in your own words — that sentence is the whole instruction, and it may ask for what the
    standard edit never does. **Redo N photos** sends them (paid; the dialog lists each one first). A retouched photo
@@ -50,10 +52,12 @@ On a server, keep the default address, set `PE_PORT=8765` and reach the page fro
    photo. When all is right: **Approve and archive** — the job goes to Drive, is checked file by file, and only then is
    deleted from this Mac. The `_final.jpg` files are what the client gets.
 
-**Save picks**, **Save rooms** and **Save marks** only save. Develop job and the two Approve buttons close the page and
-cannot be cancelled once confirmed.
+**Save picks**, **Save rooms** and **Save marks** only save. Confirm picks and go to Edit and the two Approve buttons
+close the page and cannot be cancelled once confirmed.
 
 Each command opens its page in the browser and waits until you press Ctrl-C in Terminal; closing the tab loses nothing.
+Run where there is no Terminal (by Claude, or by the Confirm button) the selection and edit pages open themselves in a
+new Terminal window through `Open.command`, so their buttons always work.
 To reopen a page with its buttons working, double-click `Open.command` in that stage's folder, or run `./pe open 29`.
 When the same mistake shows on many photos, ask for the edit prompt to be changed rather than redoing photos one by one.
 
@@ -88,7 +92,7 @@ AI edit, `_final` the photo with the logo.
 
 | What happened | What to do |
 |---|---|
-| The page's buttons are missing or do nothing | It was opened from disk. Double-click `Open.command` beside it, or run `./pe open 29`. The copy buttons work too: copy, paste into the file beside the page, run the command it names. |
+| The page's buttons are missing or do nothing | It was opened from disk. Double-click `Open.command` beside it, or run `./pe open 29`. By hand instead: **Copy instead**, paste into the file beside the page, run the command it names. |
 | A command ends `FAILED` | Read the `error:` line above it; `./pe status 29` names the next command. |
 | The page refuses to save and asks for a reload | It is from an earlier round. Reload it; to keep marks made since, use Copy instead first. |
 | A photo has no edit | It failed. `./pe edit 29` again redoes only the missing ones. |

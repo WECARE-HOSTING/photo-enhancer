@@ -211,8 +211,10 @@ def gate_actions(job: Path) -> "dict[str, serve.Action]":
 
 
 def serve_gate(job: Path, folder: Path, allowed: bool, photos: int) -> None:
-    """Hand the page over to a local server, and wait there until Ctrl-C."""
+    """Hand the page over to a local server, and wait there until Ctrl-C — or,
+    with no terminal here, open it served in a Terminal window of its own."""
     if not serve.enabled(allowed):
+        serve.hand_over(folder, allowed)
         return
     serve.run(root=folder, page=review.NAME, actions=gate_actions(job),
               title=job.name, counts={"photos": photos})
